@@ -122,9 +122,15 @@ export default function SettingsScreen() {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-      const res = await fetch(`${API_CONFIG.baseURL}/api/health`, {
+      let res = await fetch(`${API_CONFIG.baseURL}/api/health`, {
         signal: controller.signal,
       }).catch(() => null);
+
+      if (!res || res.status === 404) {
+        res = await fetch(`${API_CONFIG.baseURL}/`, {
+          signal: controller.signal,
+        }).catch(() => null);
+      }
       clearTimeout(timeoutId);
 
       const latency = Date.now() - start;

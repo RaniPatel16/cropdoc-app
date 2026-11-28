@@ -50,14 +50,15 @@ function resolveDefaultBaseUrl(): string {
 }
 
 const resolvedUrl = resolveDefaultBaseUrl();
+const CLOUD_URL = "https://cropdoc-app.vercel.app";
 
 export const API_CONFIG = {
-  baseURL: resolvedUrl,
+  baseURL: CLOUD_URL,
   fallbackURLs: [
+    CLOUD_URL,
     resolvedUrl,
-    "https://cropdoc-app.vercel.app",
-    "http://10.0.2.2:5000",
     "http://localhost:5000",
+    "http://10.0.2.2:5000",
   ].filter((item, index, self) => self.indexOf(item) === index),
   timeoutMs: 60000,
   maxImageSizeBytes: 5 * 1024 * 1024,

@@ -40,11 +40,15 @@ export async function analyzeLeafImage(
     throw new Error("Please select an image.");
   }
 
-  // 1. Web Platform Implementation (standard fetch + FormData)
-  if (Platform.OS === "web") {
-    const formData = new FormData();
-    formData.append("crop", crop || "");
+  const candidateBases: string[] = [
+    API_CONFIG.baseURL,
+    ...(API_CONFIG.fallbackURLs || []).filter((u) => u !== API_CONFIG.baseURL),
+  ];
 
+  let lastError = "Analysis failed. Please check your internet connection.";
+
+  // 1. Web Platform Implementation (standard fetch + FormData with multi-endpoint fallback)
+  if (Platform.OS === "web") {
     let blob: Blob;
 
     if (imageUri.startsWith("data:")) {
@@ -59,60 +63,77 @@ export async function analyzeLeafImage(
       type: blob.type || "image/jpeg",
     });
 
-    formData.append("image", file);
+    for (const base of candidateBases) {
+      const formData = new FormData();
+      formData.append("crop", crop || "");
+      formData.append("image", file);
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs || 45000);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs || 45000);
 
-    let response: Response;
-    try {
-      response = await fetch(`${API_CONFIG.baseURL}/api/diagnose`, {
-        method: "POST",
-        body: formData,
-        signal: controller.signal,
-      });
-    } catch (err: any) {
-      if (err.name === "AbortError") {
-        throw new Error("Diagnosis timed out. The server took too long to respond. Please try again with a clear photo.");
+      try {
+        const response = await fetch(`${base}/api/diagnose`, {
+          method: "POST",
+          body: formData,
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeout);
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok || !data.success) {
+          lastError = data.message || `Analysis failed with status ${response.status}.`;
+          continue;
+        }
+
+        // Successfully diagnosed! Cache working base URL
+        API_CONFIG.baseURL = base;
+        return data;
+      } catch (err: any) {
+        clearTimeout(timeout);
+        if (err.name === "AbortError") {
+          lastError = "Diagnosis timed out. The server took too long to respond.";
+        } else {
+          lastError = err.message || "Network request failed.";
+        }
+        continue;
       }
-      throw new Error(err.message || "Network request failed. Please check your internet connection.");
-    } finally {
-      clearTimeout(timeout);
     }
 
-    const data = await response.json().catch(() => ({}));
+    throw new Error(lastError);
+  }
 
-    if (!response.ok || !data.success) {
-      throw new Error(data.message || "Analysis failed.");
+  // 2. Native Mobile Platform Implementation (Android & iOS via FileSystem with fallback)
+  for (const base of candidateBases) {
+    try {
+      const response = await FileSystem.uploadAsync(
+        `${base}/api/diagnose`,
+        imageUri,
+        {
+          httpMethod: "POST",
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: "image",
+          mimeType: "image/jpeg",
+          parameters: {
+            crop: crop,
+          },
+        }
+      );
+
+      const data = JSON.parse(response.body);
+
+      if (response.status >= 200 && response.status < 300 && data.success) {
+        API_CONFIG.baseURL = base;
+        return data;
+      }
+
+      lastError = data.message || `Image upload failed with status ${response.status}.`;
+    } catch (err: any) {
+      lastError = err.message || "Upload request failed.";
+      continue;
     }
-
-    return data;
   }
 
-  // 2. Native Mobile Platform Implementation (Android & iOS via FileSystem)
-  const response = await FileSystem.uploadAsync(
-    `${API_CONFIG.baseURL}/api/diagnose`,
-    imageUri,
-    {
-      httpMethod: "POST",
-      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-      fieldName: "image",
-      mimeType: "image/jpeg",
-      parameters: {
-        crop: crop,
-      },
-    }
-  );
-
-  const data = JSON.parse(response.body);
-
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(data.message || "Image upload failed.");
-  }
-
-  if (!data.success) {
-    throw new Error(data.message || "Analysis failed.");
-  }
-
-  return data;
+  throw new Error(lastError);
 }

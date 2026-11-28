@@ -1,8 +1,15 @@
-# Welcome to your Expo app 👋
+# CropDoc Mobile App 👋
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+## 📱 Download Standalone Android APK
 
-## Get started
+You can directly download and install the standalone Android application without Expo Go:
+
+* 📥 **Direct APK Download**: [Download CropDoc APK](https://expo.dev/artifacts/eas/lc8fPyCZ42K925aKO5M6mLyykLTQuOznSN5GO4cBSNU.apk)
+* 📊 **Build Dashboard**: [EAS Build #e1ebe732](https://expo.dev/accounts/zeel13/projects/CropDoc/builds/e1ebe732-d112-4b8f-aafa-65ef013495ec)
+
+---
+
+## Get started (Development)
 
 1. Install dependencies
 

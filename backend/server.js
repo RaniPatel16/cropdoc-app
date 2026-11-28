@@ -208,8 +208,8 @@ async function askGemini(imageBase64, mimeType, prompt) {
   throw lastError || new Error("All Gemini models failed.");
 }
 
-// Backend health check
-app.get("/", async (req, res) => {
+// Backend health check (supports both root and /api/health)
+app.get(["/", "/api/health"], async (req, res) => {
   let dbStatus = "disconnected";
 
   if (mongoose.connection.readyState === 1) {

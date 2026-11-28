@@ -4,6 +4,26 @@ CropDoc is an AI-powered smart agriculture mobile and web application designed t
 
 ---
 
+## 📱 Download Android APK
+
+You can directly download and install the standalone Android application on your smartphone:
+
+[![Download APK](https://img.shields.io/badge/Download-CropDoc%20APK%20(v1.0.0)-2E7D32?style=for-the-badge&logo=android&logoColor=white)](https://expo.dev/artifacts/eas/lc8fPyCZ42K925aKO5M6mLyykLTQuOznSN5GO4cBSNU.apk)
+
+* 📥 **Direct APK Download**: [CropDoc-v1.0.0.apk](https://expo.dev/artifacts/eas/lc8fPyCZ42K925aKO5M6mLyykLTQuOznSN5GO4cBSNU.apk)
+* 📊 **EAS Build Details**: [Build #e1ebe732-d112-4b8f-aafa-65ef013495ec](https://expo.dev/accounts/zeel13/projects/CropDoc/builds/e1ebe732-d112-4b8f-aafa-65ef013495ec)
+* 🚀 **Format**: Standalone Release APK (No Expo Go app required)
+* 🌐 **Pre-configured Backend**: Connected out-of-the-box to cloud backend (`https://cropdoc-app.vercel.app`) with automatic failover support.
+
+### 📲 Quick Installation Guide:
+1. Tap the **[Direct APK Download Link](https://expo.dev/artifacts/eas/lc8fPyCZ42K925aKO5M6mLyykLTQuOznSN5GO4cBSNU.apk)** on your Android phone.
+2. Once the download completes, open the notification or find the file in your **Downloads** folder.
+3. If prompted by Android, tap **Settings** and enable **"Allow from this source"**.
+4. Tap **Install** (or tap **"Install anyway"** if Google Play Protect prompts).
+5. Launch **CropDoc** and start diagnosing plant diseases!
+
+---
+
 ## 📸 Complete System Workflow Diagram
 
 The flowchart below demonstrates the exact end-to-end user journey and decision-making logic from app launch to AI diagnosis, treatment advice, and PDF report generation.
