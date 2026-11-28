@@ -1,4 +1,17 @@
-import React, { useState, useRef } from "react";
+/**
+ * CropDoc - Home Dashboard Screen
+ * 
+ * The central hub of the application:
+ * 1. Personalized header with user's name, time-based greeting, avatar, and language selector.
+ * 2. Hero banner with prominent "Scan Your Crop" CTA.
+ * 3. Quick Action shortcuts (Scan, History, Saved Diseases, Reports).
+ * 4. Supported Crops horizontal carousel.
+ * 5. Daily Crop Care advisory tips.
+ * 6. Recent Scan History preview card.
+ * 7. Slide-in navigation drawer for profile, settings, and external resources.
+ */
+
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   SafeAreaView,
   View,
@@ -10,32 +23,127 @@ import {
   Animated,
   Dimensions,
   TouchableWithoutFeedback,
+  Alert,
+  Platform,
+  Image,
 } from "react-native";
-import { useRouter } from "expo-router";
-import { useLanguage } from "../../context/LanguageContext";
+import { useRouter, useFocusEffect } from "expo-router";
+import { useLanguage, LanguageCode } from "../../context/LanguageContext";
+import { useAuth } from "../../context/AuthContext";
+import {
+  getScanHistory,
+  getSavedDiseases,
+  getPdfReports,
+  HistoryRecord,
+} from "../../services/storageService";
+import { SUPPORTED_CROPS } from "../../constants/crops";
+import { useResponsive } from "../../hooks/useResponsive";
+import {
+  Palette,
+  Typography,
+  Spacing,
+  BorderRadius,
+  Shadows,
+} from "../../constants/theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const DRAWER_WIDTH = Math.min(SCREEN_WIDTH * 0.78, 320);
-
-// -------------------------------------------------------
-// Mock data for "Recent Scan" section
-// -------------------------------------------------------
-const recentScan = {
-  crop: "Tomato",
-  disease: "Early Blight",
-  confidence: 94,
-  date: "2 Nov 2026",
-  emoji: "🍅",
-};
+const DRAWER_WIDTH = Math.min(SCREEN_WIDTH * 0.8, 330);
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, language, setLanguage } = useLanguage();
+  const { user, logout } = useAuth();
+  const { isDesktop, isTablet, isWide } = useResponsive();
 
-  // Side Drawer Animation State
+  // Dynamic Greeting
+  const [greeting, setGreeting] = useState("Hello");
+  const [recentScans, setRecentScans] = useState<HistoryRecord[]>([]);
+  const [savedCount, setSavedCount] = useState(0);
+  const [reportsCount, setReportsCount] = useState(0);
+
+  // Side Drawer & Language Modal State
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [langModalVisible, setLangModalVisible] = useState(false);
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  // Screen Entrance Animation
+  const contentFade = useRef(new Animated.Value(0)).current;
+  const contentSlide = useRef(new Animated.Value(14)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(contentFade, {
+        toValue: 1,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+      Animated.timing(contentSlide, {
+        toValue: 0,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  // Time-based greeting
+  useEffect(() => {
+    const hour = new Date().getHours();
+    if (hour < 12) setGreeting("Good morning");
+    else if (hour < 17) setGreeting("Good afternoon");
+    else setGreeting("Good evening");
+  }, []);
+
+  // Load real data from storage
+  const loadDashboardData = async () => {
+    try {
+      const [historyList, savedList, reportsList] = await Promise.all([
+        getScanHistory(),
+        getSavedDiseases(),
+        getPdfReports(),
+      ]);
+      setRecentScans(historyList.slice(0, 3));
+      setSavedCount(savedList.length);
+      setReportsCount(reportsList.length);
+    } catch (err) {
+      console.log("Error loading dashboard data:", err);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadDashboardData();
+    }, [])
+  );
+
+  const handleLogout = () => {
+    closeDrawer(() => {
+      if (Platform.OS === "web") {
+        const confirmed = window.confirm(
+          t("logoutConfirm") || "Are you sure you want to log out from CropDoc?"
+        );
+        if (confirmed) {
+          logout().then(() => router.replace("/welcome"));
+        }
+      } else {
+        Alert.alert(
+          t("logout") || "Log Out",
+          t("logoutConfirm") || "Are you sure you want to log out from CropDoc?",
+          [
+            { text: t("cancelBtn") || "Cancel", style: "cancel" },
+            {
+              text: t("logout") || "Log Out",
+              style: "destructive",
+              onPress: async () => {
+                await logout();
+                router.replace("/welcome");
+              },
+            },
+          ]
+        );
+      }
+    });
+  };
 
   const openDrawer = () => {
     setDrawerOpen(true);
@@ -67,340 +175,546 @@ export default function HomeScreen() {
       }),
     ]).start(() => {
       setDrawerOpen(false);
-      if (navigateCallback) {
-        navigateCallback();
-      }
+      if (navigateCallback) navigateCallback();
     });
   };
 
+  const handleSelectLanguage = async (code: LanguageCode) => {
+    await setLanguage(code);
+    setLangModalVisible(false);
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWide && styles.scrollContentWide,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Header with ☰ Hamburger Menu ── */}
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.greeting}>{t("welcome")}</Text>
-            <Text style={styles.logoText}>🌱 CropDoc</Text>
-          </View>
-
-          {/* Three-Line Hamburger Menu Button (☰) */}
-          <TouchableOpacity
-            style={styles.hamburgerBtn}
-            onPress={openDrawer}
-            activeOpacity={0.7}
-          >
-            <View style={styles.hamburgerIconContainer}>
-              <View style={styles.hamburgerLine} />
-              <View style={styles.hamburgerLine} />
-              <View style={styles.hamburgerLine} />
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* ── Hero Banner ── */}
-        <View style={styles.heroCard}>
-          <Text style={styles.heroEmoji}>🌿</Text>
-          <Text style={styles.heroTitle}>{t("keepCropsHealthy")}</Text>
-          <Text style={styles.heroDescription}>
-            {t("heroDesc")}
-          </Text>
-
-          <TouchableOpacity
-            style={styles.scanButton}
-            onPress={() => router.push("/(tabs)/scan")}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.scanIcon}>📷</Text>
-            <Text style={styles.scanButtonText}>{t("scanLeafNow")}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* ── Quick Navigation Row ── */}
-        <View style={styles.quickNavRow}>
-          <TouchableOpacity
-            style={[styles.quickCard, styles.quickCardGreen]}
-            onPress={() => router.push("/(tabs)/scan")}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.quickIcon}>🔍</Text>
-            <Text style={styles.quickTitle}>{t("newScan")}</Text>
-            <Text style={styles.quickSubtitle}>{t("takePhotoGallery")}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.quickCard}
-            onPress={() => router.push("/(tabs)/history")}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.quickIcon}>📜</Text>
-            <Text style={styles.quickTitle}>{t("pastScans")}</Text>
-            <Text style={styles.quickSubtitle}>{t("viewDiagnosisLog")}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* ── Recent Scan Section ── */}
-        <Text style={styles.sectionTitle}>{t("recentScan")}</Text>
-
-        <TouchableOpacity
-          style={styles.recentCard}
-          onPress={() => router.push("/(tabs)/history")}
-          activeOpacity={0.8}
+        <Animated.View
+          style={[
+            styles.container,
+            isWide && styles.containerWide,
+            {
+              opacity: contentFade,
+              transform: [{ translateY: contentSlide }],
+            },
+          ]}
         >
-          <View style={styles.recentIconBox}>
-            <Text style={styles.recentCropEmoji}>{recentScan.emoji}</Text>
-          </View>
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.headerLeft}>
+              <TouchableOpacity
+                style={styles.drawerToggleBtn}
+                onPress={openDrawer}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.drawerToggleIcon}>☰</Text>
+              </TouchableOpacity>
 
-          <View style={styles.recentInfo}>
-            <Text style={styles.recentCropName}>{recentScan.crop}</Text>
-            <Text style={styles.recentDisease}>
-              {recentScan.disease} detected
-            </Text>
-            <Text style={styles.recentMeta}>
-              {recentScan.date} · {recentScan.confidence}% confidence
-            </Text>
-          </View>
-
-          <Text style={styles.recentArrow}>›</Text>
-        </TouchableOpacity>
-
-        {/* ── Feature Cards ── */}
-        <Text style={styles.sectionTitle}>{t("whatCropDocCanDo")}</Text>
-
-        <View style={styles.featuresContainer}>
-          <View style={styles.featureCard}>
-            <Text style={styles.featureIcon}>🔬</Text>
-            <Text style={styles.featureTitle}>{t("detectDisease")}</Text>
-            <Text style={styles.featureDescription}>
-              {t("detectDiseaseDesc")}
-            </Text>
-          </View>
-
-          <View style={styles.featureCard}>
-            <Text style={styles.featureIcon}>💊</Text>
-            <Text style={styles.featureTitle}>{t("treatmentAdvice")}</Text>
-            <Text style={styles.featureDescription}>
-              {t("treatmentAdviceDesc")}
-            </Text>
-          </View>
-
-          <View style={styles.featureCard}>
-            <Text style={styles.featureIcon}>🛡️</Text>
-            <Text style={styles.featureTitle}>{t("preventionTips")}</Text>
-            <Text style={styles.featureDescription}>
-              {t("preventionTipsDesc")}
-            </Text>
-          </View>
-        </View>
-
-        {/* ── How It Works Section ── */}
-        <Text style={styles.sectionTitle}>{t("howItWorks")}</Text>
-
-        <View style={styles.stepsContainer}>
-          <View style={styles.step}>
-            <View style={styles.stepBadge}>
-              <Text style={styles.stepBadgeText}>1</Text>
+              <View style={styles.brandRow}>
+                <View style={styles.brandBadge}>
+                  <Image
+                    source={require("../../../assets/images/cropdoc-logo.png")}
+                    style={styles.brandLogoImage}
+                    resizeMode="contain"
+                  />
+                </View>
+                <View>
+                  <Text style={styles.greetingText}>
+                    {greeting}, {user?.name ? user.name.split(" ")[0] : "Farmer"} 👋
+                  </Text>
+                  <Text style={styles.appName}>CropDoc</Text>
+                </View>
+              </View>
             </View>
-            <View style={styles.stepContent}>
-              <Text style={styles.stepTitle}>{t("step1Title")}</Text>
-              <Text style={styles.stepDescription}>
-                {t("step1Desc")}
+
+            <View style={styles.headerRight}>
+              {/* Language Switcher Button */}
+              <TouchableOpacity
+                style={styles.langPill}
+                onPress={() => setLangModalVisible(true)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.langPillText}>
+                  🌐 {language === "en" ? "EN" : language === "hi" ? "HI" : "GU"}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Profile Avatar Button */}
+              <TouchableOpacity
+                style={styles.profileAvatar}
+                onPress={() => router.push("/profile")}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.profileAvatarText}>
+                  {user?.name ? user.name.charAt(0).toUpperCase() : "🌾"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Hero Section */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroContent}>
+              <View style={styles.heroBadgePill}>
+                <Text style={styles.heroBadgeText}>{t("aiDiagnosis") || "AI Precision Disease Doctor"}</Text>
+              </View>
+              <Text style={styles.heroTitle}>
+                {t("heroTitle") || "Your crops deserve better care."}
               </Text>
+              <Text style={styles.heroSubtitle}>
+                {t("heroSubtitle") || "Detect crop diseases early and get helpful treatment guidance."}
+              </Text>
+
+              <TouchableOpacity
+                style={styles.heroScanBtn}
+                onPress={() => router.push("/(tabs)/scan")}
+                activeOpacity={0.88}
+              >
+                <Text style={styles.heroScanBtnEmoji}>📷</Text>
+                <Text style={styles.heroScanBtnText}>
+                  {t("scanYourCrop") || "Scan Your Crop"}
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
 
-          <View style={styles.step}>
-            <View style={styles.stepBadge}>
-              <Text style={styles.stepBadgeText}>2</Text>
-            </View>
-            <View style={styles.stepContent}>
-              <Text style={styles.stepTitle}>{t("step2Title")}</Text>
-              <Text style={styles.stepDescription}>
-                {t("step2Desc")}
-              </Text>
-            </View>
+          {/* Quick Actions (4 Cards) */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>{t("quickActions") || "Quick Actions"}</Text>
+            <Text style={styles.sectionSubtitle}>{t("farmManagement") || "Essential farm management"}</Text>
           </View>
 
-          <View style={[styles.step, { marginBottom: 0 }]}>
-            <View style={styles.stepBadge}>
-              <Text style={styles.stepBadgeText}>3</Text>
-            </View>
-            <View style={styles.stepContent}>
-              <Text style={styles.stepTitle}>{t("step3Title")}</Text>
-              <Text style={styles.stepDescription}>
-                {t("step3Desc")}
+          <View style={[styles.quickActionsGrid, isWide && styles.quickActionsGridWide]}>
+            {/* 1. Scan Crop */}
+            <TouchableOpacity
+              style={styles.quickActionCard}
+              onPress={() => router.push("/(tabs)/scan")}
+              activeOpacity={0.85}
+            >
+              <View style={[styles.quickActionIconWrap, { backgroundColor: Palette.lightGreen }]}>
+                <Text style={styles.quickActionEmoji}>📷</Text>
+              </View>
+              <Text style={styles.quickActionTitle}>{t("tabScan") || "Scan Crop"}</Text>
+              <Text style={styles.quickActionDesc}>{t("scanCropDesc") || "Diagnose leaf disease"}</Text>
+            </TouchableOpacity>
+
+            {/* 2. Diagnosis History */}
+            <TouchableOpacity
+              style={styles.quickActionCard}
+              onPress={() => router.push("/(tabs)/history")}
+              activeOpacity={0.85}
+            >
+              <View style={[styles.quickActionIconWrap, { backgroundColor: "#EAF2F8" }]}>
+                <Text style={styles.quickActionEmoji}>📋</Text>
+              </View>
+              <Text style={styles.quickActionTitle}>{t("diagnosisHistory") || "Diagnosis History"}</Text>
+              <Text style={styles.quickActionDesc}>
+                {recentScans.length > 0 ? `${recentScans.length} recent records` : (t("pastScans") || "Review past scans")}
               </Text>
+            </TouchableOpacity>
+
+            {/* 3. Disease Library */}
+            <TouchableOpacity
+              style={styles.quickActionCard}
+              onPress={() => router.push("/saved-diseases")}
+              activeOpacity={0.85}
+            >
+              <View style={[styles.quickActionIconWrap, { backgroundColor: "#FEF9E7" }]}>
+                <Text style={styles.quickActionEmoji}>⭐</Text>
+              </View>
+              <Text style={styles.quickActionTitle}>{t("diseaseLibrary") || "Disease Library"}</Text>
+              <Text style={styles.quickActionDesc}>
+                {savedCount > 0 ? `${savedCount} bookmarked` : (t("treatmentAdvice") || "Remedies & prevention")}
+              </Text>
+            </TouchableOpacity>
+
+            {/* 4. Saved Reports */}
+            <TouchableOpacity
+              style={styles.quickActionCard}
+              onPress={() => router.push("/reports")}
+              activeOpacity={0.85}
+            >
+              <View style={[styles.quickActionIconWrap, { backgroundColor: "#F4ECF7" }]}>
+                <Text style={styles.quickActionEmoji}>📄</Text>
+              </View>
+              <Text style={styles.quickActionTitle}>{t("savedReports") || "Saved Reports"}</Text>
+              <Text style={styles.quickActionDesc}>
+                {reportsCount > 0 ? `${reportsCount} PDF files` : "Export & share PDF"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Supported Crops Horizontal Selector - Guaranteed Visible */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>{t("supportedCrops") || "Supported Crops"}</Text>
+            <Text style={styles.sectionSubtitle}>{t("tapCropToScan") || "Tap crop to scan"}</Text>
+          </View>
+
+          <View style={styles.cropsContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.cropsScrollRow}
+            >
+              {SUPPORTED_CROPS.map((cropItem) => (
+                <TouchableOpacity
+                  key={cropItem.name}
+                  style={styles.cropChip}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(tabs)/scan",
+                      params: { initialCrop: cropItem.name },
+                    })
+                  }
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.cropChipEmoji}>{cropItem.emoji}</Text>
+                  <Text style={styles.cropChipName}>{cropItem.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* Responsive Two-Column Section: Daily Care & Recent Scans */}
+          <View style={[styles.splitSection, isWide && styles.splitSectionWide]}>
+            {/* Daily Crop Care */}
+            <View style={[styles.splitCol, isWide && styles.splitColWide]}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>{t("dailyCropCare") || "Daily Crop Care"}</Text>
+                <TouchableOpacity
+                  onPress={() => router.push("/(tabs)/tips")}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.seeAllText}>{t("exploreMore") || "Explore More ➔"}</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.dailyTipCard}>
+                <View style={styles.dailyTipHeader}>
+                  <View style={styles.dailyTipBadge}>
+                    <Text style={styles.dailyTipBadgeText}>🌾 {t("farmerAdvisory") || "Farmer Advisory"}</Text>
+                  </View>
+                  <Text style={styles.dailyTipSeason}>{t("seasonalGuide") || "Seasonal Guide"}</Text>
+                </View>
+
+                <Text style={styles.dailyTipTitle}>Neem Oil Foliar Barrier</Text>
+                <Text style={styles.dailyTipDesc}>
+                  Spray diluted cold-pressed neem oil (5ml/L) at dusk once every 10 days.
+                  It deters aphids, mites, and stops mild fungal spore germination without harming beneficial bees.
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.dailyTipActionBtn}
+                  onPress={() => router.push("/(tabs)/tips")}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.dailyTipActionText}>{t("exploreMore") || "Read More Practical Guides ➔"}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Recent Diagnosis (Real Records) */}
+            <View style={[styles.splitCol, isWide && styles.splitColWide]}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>{t("recentDiagnosis") || "Recent Diagnosis"}</Text>
+                {recentScans.length > 0 && (
+                  <TouchableOpacity
+                    onPress={() => router.push("/(tabs)/history")}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.seeAllText}>{t("allRecords") || "All Records ➔"}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {recentScans.length === 0 ? (
+                <View style={styles.emptyRecentCard}>
+                  <Text style={styles.emptyRecentEmoji}>🍃</Text>
+                  <Text style={styles.emptyRecentTitle}>{t("noScansYet") || "No Scans Yet"}</Text>
+                  <Text style={styles.emptyRecentDesc}>
+                    {t("noScansDesc") ||
+                      "When you analyze a crop leaf with the camera, your diagnosis records will appear here."}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.emptyScanBtn}
+                    onPress={() => router.push("/(tabs)/scan")}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.emptyScanBtnText}>{t("takeFirstScan") || "Take Your First Scan"}</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.recentList}>
+                  {recentScans.map((scan) => {
+                    const isHealthy = scan.disease.toLowerCase() === "healthy";
+                    return (
+                      <TouchableOpacity
+                        key={scan.id}
+                        style={styles.recentItemCard}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/result",
+                            params: {
+                              imageUri: scan.imageUri || undefined,
+                              isPlantLeaf: "true",
+                              crop: scan.crop,
+                              disease: scan.disease,
+                              confidence: scan.confidence.toString(),
+                              diagnosisStatus: isHealthy ? "healthy" : "identified",
+                            },
+                          })
+                        }
+                        activeOpacity={0.85}
+                      >
+                        <View style={styles.recentThumbBox}>
+                          {scan.imageUri ? (
+                            <Image
+                              source={{ uri: scan.imageUri }}
+                              style={styles.recentThumb}
+                            />
+                          ) : (
+                            <Text style={styles.recentThumbEmoji}>
+                              {isHealthy ? "🌿" : "🍂"}
+                            </Text>
+                          )}
+                        </View>
+
+                        <View style={styles.recentInfoBox}>
+                          <View style={styles.recentTopRow}>
+                            <Text style={styles.recentCropTag}>🌿 {scan.crop}</Text>
+                            <Text style={styles.recentDateText}>{scan.date}</Text>
+                          </View>
+                          <Text style={styles.recentDiseaseName} numberOfLines={1}>
+                            {scan.disease}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.recentConfidenceText,
+                              { color: isHealthy ? Palette.success : Palette.warning },
+                            ]}
+                          >
+                            {isHealthy ? (t("healthyLeaf") || "Healthy Leaf") : `${scan.confidence}% ${t("confidenceLabel") || "Confidence"}`}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
             </View>
           </View>
-        </View>
+        </Animated.View>
       </ScrollView>
 
-      {/* ── Smooth Left Slide-In Drawer Modal ── */}
+      {/* Language Picker Modal */}
+      <Modal
+        visible={langModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLangModalVisible(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setLangModalVisible(false)}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback>
+              <View style={styles.modalDialog}>
+                <Text style={styles.modalTitle}>{t("chooseLanguage") || "Choose Language"}</Text>
+                <Text style={styles.modalSubtitle}>
+                  Select your preferred language for the interface.
+                </Text>
+
+                <TouchableOpacity
+                  style={[
+                    styles.langOptionBtn,
+                    language === "en" && styles.langOptionBtnActive,
+                  ]}
+                  onPress={() => handleSelectLanguage("en")}
+                >
+                  <Text style={styles.langOptionFlag}>🌐</Text>
+                  <View style={styles.langOptionTextWrap}>
+                    <Text style={styles.langOptionTitle}>English</Text>
+                    <Text style={styles.langOptionSub}>Default interface</Text>
+                  </View>
+                  {language === "en" && <Text style={styles.checkIcon}>✓</Text>}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.langOptionBtn,
+                    language === "hi" && styles.langOptionBtnActive,
+                  ]}
+                  onPress={() => handleSelectLanguage("hi")}
+                >
+                  <Text style={styles.langOptionFlag}>🇮🇳</Text>
+                  <View style={styles.langOptionTextWrap}>
+                    <Text style={styles.langOptionTitle}>हिंदी</Text>
+                    <Text style={styles.langOptionSub}>Hindi</Text>
+                  </View>
+                  {language === "hi" && <Text style={styles.checkIcon}>✓</Text>}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.langOptionBtn,
+                    language === "gu" && styles.langOptionBtnActive,
+                  ]}
+                  onPress={() => handleSelectLanguage("gu")}
+                >
+                  <Text style={styles.langOptionFlag}>🇮🇳</Text>
+                  <View style={styles.langOptionTextWrap}>
+                    <Text style={styles.langOptionTitle}>ગુજરાતી</Text>
+                    <Text style={styles.langOptionSub}>Gujarati</Text>
+                  </View>
+                  {language === "gu" && <Text style={styles.checkIcon}>✓</Text>}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.closeModalBtn}
+                  onPress={() => setLangModalVisible(false)}
+                >
+                  <Text style={styles.closeModalBtnText}>{t("cancelBtn") || "Close"}</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      {/* Side Navigation Drawer */}
       <Modal
         visible={drawerOpen}
-        transparent={true}
+        transparent
         animationType="none"
         onRequestClose={() => closeDrawer()}
       >
-        <View style={styles.modalRoot}>
-          {/* Backdrop */}
+        <View style={styles.drawerModalRoot}>
           <TouchableWithoutFeedback onPress={() => closeDrawer()}>
-            <Animated.View
-              style={[
-                styles.drawerBackdrop,
-                { opacity: fadeAnim },
-              ]}
-            />
+            <Animated.View style={[styles.drawerBackdrop, { opacity: fadeAnim }]} />
           </TouchableWithoutFeedback>
 
-          {/* Sliding Drawer Container */}
           <Animated.View
             style={[
               styles.drawerContainer,
-              {
-                width: DRAWER_WIDTH,
-                transform: [{ translateX: slideAnim }],
-              },
+              { transform: [{ translateX: slideAnim }] },
             ]}
           >
             {/* Drawer Header */}
             <View style={styles.drawerHeader}>
               <View style={styles.drawerBrandRow}>
-                <Text style={styles.drawerLogoEmoji}>🌱</Text>
-                <Text style={styles.drawerBrandName}>CropDoc</Text>
+                <View style={styles.drawerBrandBadge}>
+                  <Image
+                    source={require("../../../assets/images/cropdoc-logo.png")}
+                    style={styles.brandLogoImage}
+                    resizeMode="contain"
+                  />
+                </View>
+                <View>
+                  <Text style={styles.drawerBrandName}>CropDoc</Text>
+                  <Text style={styles.drawerBrandSubtitle}>{t("appNameSub") || "Smart Agriculture"}</Text>
+                </View>
               </View>
-
-              <TouchableOpacity
-                style={styles.closeDrawerBtn}
-                onPress={() => closeDrawer()}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.closeDrawerIcon}>✕</Text>
+              <TouchableOpacity onPress={() => closeDrawer()}>
+                <Text style={styles.drawerCloseIcon}>✕</Text>
               </TouchableOpacity>
             </View>
 
-            <View style={styles.drawerDivider} />
+            {/* User Profile Mini Banner */}
+            <View style={styles.drawerUserBanner}>
+              <View style={styles.drawerUserAvatar}>
+                <Text style={styles.drawerUserAvatarText}>
+                  {user?.name ? user.name.charAt(0).toUpperCase() : "🌾"}
+                </Text>
+              </View>
+              <View style={styles.drawerUserTextBox}>
+                <Text style={styles.drawerUserName}>
+                  {user?.name || "Farmer User"}
+                </Text>
+                <Text style={styles.drawerUserEmail} numberOfLines={1}>
+                  {user?.email || "Signed in"}
+                </Text>
+              </View>
+            </View>
 
-            {/* Drawer Navigation List */}
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.drawerScroll}
-            >
-              {/* 1. Home */}
+            {/* Navigation Links */}
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.drawerNavList}>
               <TouchableOpacity
-                style={styles.drawerItem}
+                style={styles.drawerNavItem}
                 onPress={() => closeDrawer(() => router.push("/(tabs)/home"))}
-                activeOpacity={0.75}
               >
-                <Text style={styles.drawerItemIcon}>🏠</Text>
-                <Text style={styles.drawerItemText}>{t("drawerHome")}</Text>
+                <Text style={styles.drawerNavEmoji}>🏠</Text>
+                <Text style={styles.drawerNavText}>{t("tabHome") || "Home"}</Text>
               </TouchableOpacity>
 
-              {/* 2. Scan Leaf */}
               <TouchableOpacity
-                style={styles.drawerItem}
+                style={styles.drawerNavItem}
                 onPress={() => closeDrawer(() => router.push("/(tabs)/scan"))}
-                activeOpacity={0.75}
               >
-                <Text style={styles.drawerItemIcon}>📷</Text>
-                <Text style={styles.drawerItemText}>{t("drawerScan")}</Text>
+                <Text style={styles.drawerNavEmoji}>📷</Text>
+                <Text style={styles.drawerNavText}>{t("tabScan") || "Scan Crop Leaf"}</Text>
               </TouchableOpacity>
 
-              {/* 3. Scan History */}
               <TouchableOpacity
-                style={styles.drawerItem}
-                onPress={() =>
-                  closeDrawer(() => router.push("/(tabs)/history"))
-                }
-                activeOpacity={0.75}
+                style={styles.drawerNavItem}
+                onPress={() => closeDrawer(() => router.push("/(tabs)/history"))}
               >
-                <Text style={styles.drawerItemIcon}>📋</Text>
-                <Text style={styles.drawerItemText}>{t("drawerHistory")}</Text>
+                <Text style={styles.drawerNavEmoji}>📋</Text>
+                <Text style={styles.drawerNavText}>{t("tabHistory") || "Diagnosis History"}</Text>
               </TouchableOpacity>
 
-              {/* 3b. Saved Diseases */}
               <TouchableOpacity
-                style={styles.drawerItem}
-                onPress={() =>
-                  closeDrawer(() => router.push("/saved-diseases"))
-                }
-                activeOpacity={0.75}
+                style={styles.drawerNavItem}
+                onPress={() => closeDrawer(() => router.push("/saved-diseases"))}
               >
-                <Text style={styles.drawerItemIcon}>🔖</Text>
-                <Text style={styles.drawerItemText}>{t("drawerSaved")}</Text>
+                <Text style={styles.drawerNavEmoji}>⭐</Text>
+                <Text style={styles.drawerNavText}>{t("diseaseLibrary") || "Disease Library"}</Text>
               </TouchableOpacity>
 
-              {/* 3c. Diagnosis Reports */}
               <TouchableOpacity
-                style={styles.drawerItem}
-                onPress={() =>
-                  closeDrawer(() => router.push("/reports"))
-                }
-                activeOpacity={0.75}
+                style={styles.drawerNavItem}
+                onPress={() => closeDrawer(() => router.push("/reports"))}
               >
-                <Text style={styles.drawerItemIcon}>📄</Text>
-                <Text style={styles.drawerItemText}>{t("drawerReports")}</Text>
+                <Text style={styles.drawerNavEmoji}>📄</Text>
+                <Text style={styles.drawerNavText}>{t("savedReports") || "Saved PDF Reports"}</Text>
               </TouchableOpacity>
 
-              {/* 4. Crop Tips */}
               <TouchableOpacity
-                style={styles.drawerItem}
+                style={styles.drawerNavItem}
                 onPress={() => closeDrawer(() => router.push("/(tabs)/tips"))}
-                activeOpacity={0.75}
               >
-                <Text style={styles.drawerItemIcon}>🌿</Text>
-                <Text style={styles.drawerItemText}>{t("drawerTips")}</Text>
+                <Text style={styles.drawerNavEmoji}>💡</Text>
+                <Text style={styles.drawerNavText}>{t("tabTips") || "Crop Care Guides"}</Text>
               </TouchableOpacity>
 
-              <View style={styles.drawerSectionDivider} />
-
-              {/* 4b. Language Quick Action */}
               <TouchableOpacity
-                style={styles.drawerItem}
+                style={styles.drawerNavItem}
+                onPress={() => closeDrawer(() => router.push("/profile"))}
+              >
+                <Text style={styles.drawerNavEmoji}>👤</Text>
+                <Text style={styles.drawerNavText}>{t("tabProfile") || "Farmer Profile"}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.drawerNavItem}
                 onPress={() => closeDrawer(() => router.push("/settings"))}
-                activeOpacity={0.75}
               >
-                <Text style={styles.drawerItemIcon}>🌐</Text>
-                <Text style={styles.drawerItemText}>{t("drawerLanguage")}</Text>
-              </TouchableOpacity>
-
-              {/* 5. How It Works */}
-              <TouchableOpacity
-                style={styles.drawerItem}
-                onPress={() => closeDrawer(() => router.push("/how-it-works"))}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.drawerItemIcon}>💡</Text>
-                <Text style={styles.drawerItemText}>{t("drawerHowItWorks")}</Text>
-              </TouchableOpacity>
-
-              {/* 6. Settings */}
-              <TouchableOpacity
-                style={styles.drawerItem}
-                onPress={() => closeDrawer(() => router.push("/settings"))}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.drawerItemIcon}>⚙️</Text>
-                <Text style={styles.drawerItemText}>{t("drawerSettings")}</Text>
-              </TouchableOpacity>
-
-              {/* 7. About CropDoc */}
-              <TouchableOpacity
-                style={styles.drawerItem}
-                onPress={() => closeDrawer(() => router.push("/about"))}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.drawerItemIcon}>ℹ️</Text>
-                <Text style={styles.drawerItemText}>{t("drawerAbout")}</Text>
+                <Text style={styles.drawerNavEmoji}>⚙️</Text>
+                <Text style={styles.drawerNavText}>{t("tabSettings") || "Settings & Language"}</Text>
               </TouchableOpacity>
             </ScrollView>
 
-            {/* Drawer Footer */}
+            {/* Logout CTA */}
             <View style={styles.drawerFooter}>
-              <Text style={styles.drawerFooterVersion}>CropDoc v1.0.0</Text>
-              <Text style={styles.drawerFooterTag}>Smart Crop Protection</Text>
+              <TouchableOpacity
+                style={styles.drawerLogoutBtn}
+                onPress={handleLogout}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.drawerLogoutEmoji}>🚪</Text>
+                <Text style={styles.drawerLogoutText}>{t("logout") || "Log Out"}</Text>
+              </TouchableOpacity>
             </View>
           </Animated.View>
         </View>
@@ -409,366 +723,645 @@ export default function HomeScreen() {
   );
 }
 
-// -------------------------------------------------------
-// Styles — green / agriculture theme
-// -------------------------------------------------------
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
-    backgroundColor: "#F4F8F4",
+    backgroundColor: Palette.appBackground,
   },
   scrollContent: {
-    padding: 20,
-    paddingBottom: 32,
+    padding: Spacing.lg,
+    paddingBottom: Spacing["5xl"],
+  },
+  scrollContentWide: {
+    paddingVertical: Spacing["3xl"],
+    alignItems: "center",
+  },
+  container: {
+    width: "100%",
+  },
+  containerWide: {
+    maxWidth: 960,
   },
 
   // Header
   header: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 20,
+    justifyContent: "space-between",
+    marginBottom: Spacing.xl,
   },
-  greeting: {
-    fontSize: 14,
-    color: "#6B7D6B",
-    fontWeight: "500",
-    marginBottom: 2,
+  headerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.md,
   },
-  logoText: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: "#2E7D32",
-  },
-
-  // Hamburger Button (☰ - Three Horizontal Lines)
-  hamburgerBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: "#E8F5E9",
+  drawerToggleBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Palette.cardBackground,
     borderWidth: 1,
-    borderColor: "#C8E6C9",
+    borderColor: Palette.border,
+    alignItems: "center",
     justifyContent: "center",
-    alignItems: "center",
+    ...Shadows.subtle,
   },
-  hamburgerIconContainer: {
-    width: 20,
-    height: 15,
-    justifyContent: "space-between",
-    alignItems: "center",
+  drawerToggleIcon: {
+    fontSize: 20,
+    color: Palette.darkGreen,
+    fontWeight: "800",
   },
-  hamburgerLine: {
-    width: 20,
-    height: 2.5,
-    borderRadius: 2,
-    backgroundColor: "#2E7D32",
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  brandBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: Palette.cardBackground,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  brandLogoImage: {
+    width: "100%",
+    height: "100%",
+  },
+  greetingText: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    fontWeight: "600",
+  },
+  appName: {
+    fontSize: Typography.sizes.md,
+    fontWeight: "900",
+    color: Palette.darkGreen,
+    letterSpacing: -0.2,
+  },
+  headerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  langPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Palette.lightGreen,
+    borderWidth: 1,
+    borderColor: Palette.pastelGreen,
+    ...Shadows.subtle,
+  },
+  langPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.darkGreen,
+  },
+  profileAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Palette.darkGreen,
+    alignItems: "center",
+    justifyContent: "center",
+    ...Shadows.card,
+  },
+  profileAvatarText: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "800",
+    color: Palette.white,
   },
 
-  // Hero
+  // Hero Section
   heroCard: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 22,
-    padding: 22,
-    marginBottom: 20,
+    backgroundColor: Palette.darkGreen,
+    borderRadius: BorderRadius["2xl"],
+    padding: Spacing["2xl"],
+    marginBottom: Spacing["2xl"],
+    ...Shadows.elevated,
   },
-  heroEmoji: {
-    fontSize: 38,
-    marginBottom: 10,
+  heroContent: {
+    alignItems: "flex-start",
+  },
+  heroBadgePill: {
+    backgroundColor: "rgba(255,255,255,0.18)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.pill,
+    marginBottom: Spacing.md,
+  },
+  heroBadgeText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.lightGreen,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
   },
   heroTitle: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    lineHeight: 30,
-    marginBottom: 8,
+    fontSize: Typography.sizes["2xl"],
+    fontWeight: "900",
+    color: Palette.white,
+    marginBottom: Spacing.xs,
+    letterSpacing: -0.4,
   },
-  heroDescription: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: "#C8E6C9",
-    marginBottom: 18,
+  heroSubtitle: {
+    fontSize: Typography.sizes.base,
+    color: Palette.pastelGreen,
+    marginBottom: Spacing.xl,
+    lineHeight: 22,
+    maxWidth: 580,
   },
-  scanButton: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
+  heroScanBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.primaryGreen,
+    paddingHorizontal: 24,
     paddingVertical: 14,
-    paddingHorizontal: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    borderRadius: BorderRadius.lg,
+    gap: Spacing.sm,
+    ...Shadows.card,
   },
-  scanIcon: {
-    fontSize: 18,
-    marginRight: 8,
+  heroScanBtnEmoji: {
+    fontSize: 20,
   },
-  scanButtonText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#2E7D32",
-  },
-
-  // Quick Nav
-  quickNavRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 24,
-  },
-  quickCard: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#DDE8DD",
-  },
-  quickCardGreen: {
-    backgroundColor: "#F0F8F0",
-    borderColor: "#C8DEC8",
-  },
-  quickIcon: {
-    fontSize: 24,
-    marginBottom: 6,
-  },
-  quickTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#1F2D20",
-    marginBottom: 2,
-  },
-  quickSubtitle: {
-    fontSize: 12,
-    color: "#7A847A",
-  },
-
-  // Section title
-  sectionTitle: {
-    fontSize: 19,
+  heroScanBtnText: {
+    fontSize: Typography.sizes.base,
     fontWeight: "800",
-    color: "#1A2B1A",
-    marginBottom: 12,
+    color: Palette.white,
   },
 
-  // Recent scan card
-  recentCard: {
+  // Section Headers
+  sectionHeaderRow: {
     flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 14,
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    marginBottom: Spacing.md,
+  },
+  sectionTitle: {
+    fontSize: Typography.sizes.md,
+    fontWeight: "800",
+    color: Palette.primaryText,
+  },
+  sectionSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    fontWeight: "600",
+  },
+  seeAllText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.activeGreen,
+  },
+
+  // Quick Actions Grid
+  quickActionsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.md,
+    marginBottom: Spacing["2xl"],
+  },
+  quickActionsGridWide: {
+    flexWrap: "nowrap",
+  },
+  quickActionCard: {
+    flex: 1,
+    minWidth: "45%",
+    backgroundColor: Palette.cardBackground,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
     borderWidth: 1,
-    borderColor: "#DDE8DD",
-    marginBottom: 24,
+    borderColor: Palette.border,
+    ...Shadows.card,
   },
-  recentIconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: 13,
-    backgroundColor: "#FFEBEE",
-    justifyContent: "center",
+  quickActionIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: "center",
-    marginRight: 12,
+    justifyContent: "center",
+    marginBottom: Spacing.sm,
   },
-  recentCropEmoji: {
+  quickActionEmoji: {
     fontSize: 22,
   },
-  recentInfo: {
-    flex: 1,
-  },
-  recentCropName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#1A2B1A",
-  },
-  recentDisease: {
-    fontSize: 13,
-    color: "#C62828",
-    fontWeight: "600",
-    marginTop: 1,
-  },
-  recentMeta: {
-    fontSize: 12,
-    color: "#8A9A8A",
-    marginTop: 3,
-  },
-  recentArrow: {
-    fontSize: 24,
-    color: "#B0C4B0",
-    marginLeft: 6,
-  },
-
-  // Feature cards
-  featuresContainer: {
-    gap: 12,
-    marginBottom: 24,
-  },
-  featureCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#DDE8DD",
-  },
-  featureIcon: {
-    fontSize: 26,
-    marginBottom: 6,
-  },
-  featureTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#263426",
-    marginBottom: 4,
-  },
-  featureDescription: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: "#6B756B",
-  },
-
-  // Steps
-  stepsContainer: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#DDE8DD",
-  },
-  step: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: 16,
-  },
-  stepBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#E8F5E9",
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 12,
-  },
-  stepBadgeText: {
-    fontSize: 14,
+  quickActionTitle: {
+    fontSize: Typography.sizes.sm,
     fontWeight: "800",
-    color: "#2E7D32",
-  },
-  stepContent: {
-    flex: 1,
-  },
-  stepTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#263426",
+    color: Palette.primaryText,
     marginBottom: 2,
   },
-  stepDescription: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: "#6B756B",
+  quickActionDesc: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
   },
 
-  // -------------------------------------------------------
-  // Side Drawer Styles
-  // -------------------------------------------------------
-  modalRoot: {
+  // Supported Crops Scroll
+  cropsContainer: {
+    minHeight: 52,
+    marginBottom: Spacing["2xl"],
+  },
+  cropsScrollRow: {
+    gap: Spacing.sm,
+    paddingVertical: 4,
+  },
+  cropChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.cardBackground,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.pill,
+    borderWidth: 1.5,
+    borderColor: Palette.border,
+    gap: 8,
+    ...Shadows.subtle,
+  },
+  cropChipEmoji: {
+    fontSize: 18,
+  },
+  cropChipName: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.primaryText,
+  },
+
+  // Split section (Daily Care & Recent Diagnosis)
+  splitSection: {
+    gap: Spacing.xl,
+  },
+  splitSectionWide: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+  splitCol: {
+    width: "100%",
+  },
+  splitColWide: {
+    flex: 1,
+  },
+
+  // Daily Crop Care Card
+  dailyTipCard: {
+    backgroundColor: Palette.cardBackground,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.xl,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    ...Shadows.card,
+  },
+  dailyTipHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: Spacing.md,
+  },
+  dailyTipBadge: {
+    backgroundColor: Palette.lightGreen,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.pill,
+  },
+  dailyTipBadgeText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.darkGreen,
+  },
+  dailyTipSeason: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    fontWeight: "600",
+  },
+  dailyTipTitle: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "800",
+    color: Palette.primaryText,
+    marginBottom: Spacing.xs,
+  },
+  dailyTipDesc: {
+    fontSize: Typography.sizes.sm,
+    color: Palette.secondaryText,
+    lineHeight: 21,
+    marginBottom: Spacing.lg,
+  },
+  dailyTipActionBtn: {
+    alignSelf: "flex-start",
+  },
+  dailyTipActionText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.activeGreen,
+  },
+
+  // Recent Diagnosis Section
+  recentList: {
+    gap: Spacing.md,
+  },
+  recentItemCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.cardBackground,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    gap: Spacing.md,
+    ...Shadows.subtle,
+  },
+  recentThumbBox: {
+    width: 60,
+    height: 60,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Palette.lightGreen,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recentThumb: {
+    width: "100%",
+    height: "100%",
+  },
+  recentThumbEmoji: {
+    fontSize: 26,
+  },
+  recentInfoBox: {
+    flex: 1,
+  },
+  recentTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 2,
+  },
+  recentCropTag: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.darkGreen,
+  },
+  recentDateText: {
+    fontSize: 10,
+    color: Palette.secondaryText,
+  },
+  recentDiseaseName: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.primaryText,
+    marginBottom: 2,
+  },
+  recentConfidenceText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+  },
+
+  // Empty Recent Scans
+  emptyRecentCard: {
+    backgroundColor: Palette.cardBackground,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing["2xl"],
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: Palette.border,
+    ...Shadows.subtle,
+  },
+  emptyRecentEmoji: {
+    fontSize: 36,
+    marginBottom: Spacing.sm,
+  },
+  emptyRecentTitle: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "800",
+    color: Palette.primaryText,
+    marginBottom: Spacing.xs,
+  },
+  emptyRecentDesc: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    textAlign: "center",
+    lineHeight: 18,
+    marginBottom: Spacing.lg,
+    maxWidth: 280,
+  },
+  emptyScanBtn: {
+    backgroundColor: Palette.darkGreen,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.lg,
+  },
+  emptyScanBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.white,
+  },
+
+  // Language Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Spacing.xl,
+  },
+  modalDialog: {
+    width: "100%",
+    maxWidth: 380,
+    backgroundColor: Palette.cardBackground,
+    borderRadius: BorderRadius["2xl"],
+    padding: Spacing["2xl"],
+    ...Shadows.elevated,
+  },
+  modalTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: "900",
+    color: Palette.primaryText,
+    marginBottom: 4,
+  },
+  modalSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    marginBottom: Spacing.xl,
+  },
+  langOptionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1.5,
+    borderColor: Palette.border,
+    marginBottom: Spacing.md,
+    backgroundColor: Palette.cardBackground,
+  },
+  langOptionBtnActive: {
+    borderColor: Palette.primaryGreen,
+    backgroundColor: Palette.lightGreen,
+  },
+  langOptionFlag: {
+    fontSize: 24,
+    marginRight: Spacing.md,
+  },
+  langOptionTextWrap: {
+    flex: 1,
+  },
+  langOptionTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.primaryText,
+  },
+  langOptionSub: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+  },
+  checkIcon: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: Palette.primaryGreen,
+  },
+  closeModalBtn: {
+    alignItems: "center",
+    paddingVertical: Spacing.md,
+    marginTop: Spacing.xs,
+  },
+  closeModalBtnText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.secondaryText,
+  },
+
+  // Drawer styles
+  drawerModalRoot: {
     flex: 1,
     flexDirection: "row",
   },
   drawerBackdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
+    backgroundColor: "rgba(0,0,0,0.5)",
   },
   drawerContainer: {
-    flex: 1,
+    width: DRAWER_WIDTH,
     height: "100%",
-    backgroundColor: "#FFFFFF",
-    paddingTop: 54,
-    paddingHorizontal: 20,
-    paddingBottom: 28,
-    shadowColor: "#000",
-    shadowOffset: { width: 4, height: 0 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 16,
+    backgroundColor: Palette.cardBackground,
+    paddingTop: Platform.OS === "android" ? 40 : 20,
+    ...Shadows.elevated,
   },
   drawerHeader: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingBottom: 16,
+    justifyContent: "space-between",
+    paddingHorizontal: Spacing.xl,
+    paddingBottom: Spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.border,
   },
   drawerBrandRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: Spacing.sm,
   },
-  drawerLogoEmoji: {
-    fontSize: 26,
-    marginRight: 8,
-  },
-  drawerBrandName: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#2E7D32",
-  },
-  closeDrawerBtn: {
+  drawerBrandBadge: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: "#F0F4F0",
+    borderRadius: 10,
+    backgroundColor: Palette.cardBackground,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  drawerBrandName: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "900",
+    color: Palette.darkGreen,
+  },
+  drawerBrandSubtitle: {
+    fontSize: 10,
+    color: Palette.secondaryText,
+    fontWeight: "600",
+  },
+  drawerCloseIcon: {
+    fontSize: 20,
+    color: Palette.secondaryText,
+    padding: 6,
+  },
+  drawerUserBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.lightGreen,
+    marginHorizontal: Spacing.lg,
+    marginVertical: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    gap: Spacing.md,
+  },
+  drawerUserAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Palette.darkGreen,
     alignItems: "center",
     justifyContent: "center",
   },
-  closeDrawerIcon: {
-    fontSize: 16,
-    color: "#5B6B5B",
-    fontWeight: "700",
+  drawerUserAvatarText: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "800",
+    color: Palette.white,
   },
-  drawerDivider: {
-    height: 1,
-    backgroundColor: "#EAF0EA",
-    marginBottom: 12,
+  drawerUserTextBox: {
+    flex: 1,
   },
-  drawerScroll: {
-    paddingVertical: 4,
+  drawerUserName: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.primaryText,
   },
-  drawerItem: {
+  drawerUserEmail: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+  },
+  drawerNavList: {
+    flex: 1,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+  },
+  drawerNavItem: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md,
     marginBottom: 4,
+    gap: Spacing.md,
   },
-  drawerItemIcon: {
-    fontSize: 20,
-    marginRight: 14,
-    width: 28,
-    textAlign: "center",
+  drawerNavEmoji: {
+    fontSize: 18,
   },
-  drawerItemText: {
-    fontSize: 16,
+  drawerNavText: {
+    fontSize: Typography.sizes.sm,
     fontWeight: "700",
-    color: "#1F2D20",
-  },
-  drawerSectionDivider: {
-    height: 1,
-    backgroundColor: "#F0F4F0",
-    marginVertical: 10,
+    color: Palette.primaryText,
   },
   drawerFooter: {
+    padding: Spacing.lg,
     borderTopWidth: 1,
-    borderTopColor: "#EAF0EA",
-    paddingTop: 14,
+    borderTopColor: Palette.border,
+  },
+  drawerLogoutBtn: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FDF2F2",
+    paddingVertical: 12,
+    borderRadius: BorderRadius.lg,
+    gap: Spacing.sm,
   },
-  drawerFooterVersion: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#6B7D6B",
+  drawerLogoutEmoji: {
+    fontSize: 16,
   },
-  drawerFooterTag: {
-    fontSize: 11,
-    color: "#9AABA9",
-    marginTop: 2,
+  drawerLogoutText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.error,
   },
 });

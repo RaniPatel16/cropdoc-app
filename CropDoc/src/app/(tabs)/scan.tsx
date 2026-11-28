@@ -1,10 +1,23 @@
+/**
+ * CropDoc - AI Crop Leaf Scanner Screen
+ * 
+ * Provides real-time camera capture and gallery upload for crop disease diagnosis.
+ * 
+ * Workflow:
+ * 1. Capture leaf photo using Expo Camera or pick from device photo library.
+ * 2. Compress image using Expo ImageManipulator (JPEG 82% quality, 1200px max width).
+ * 3. User selects or enters target crop type (Wheat, Rice, Cotton, Tomato, etc.).
+ * 4. Image is sent via multipart/form-data to Node.js backend.
+ * 5. Gemini AI classifies leaf pathology, determines disease & confidence score.
+ * 6. Record is saved to local AsyncStorage + synced to MongoDB Atlas.
+ * 7. User is automatically redirected to the Diagnosis Result screen.
+ */
 
-import React, { useRef, useState } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import {
   View,
   Text,
   Image,
-  Button,
   Alert,
   ActivityIndicator,
   StyleSheet,
@@ -12,12 +25,13 @@ import {
   ScrollView,
   TouchableOpacity,
   Platform,
+  SafeAreaView,
+  Dimensions,
 } from "react-native";
-
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 
 import { analyzeLeafImage } from "../../services/imageService";
 import {
@@ -25,102 +39,114 @@ import {
   HistoryRecord,
 } from "../../services/storageService";
 import { useLanguage } from "../../context/LanguageContext";
+import { SUPPORTED_CROPS } from "../../constants/crops";
+import { useResponsive } from "../../hooks/useResponsive";
+import {
+  Palette,
+  Typography,
+  Spacing,
+  BorderRadius,
+  Shadows,
+} from "../../constants/theme";
 
-const crops = [
-  "Tomato",
-  "Chilli",
-  "Potato",
-  "Brinjal",
-  "Okra",
-  "Onion",
-  "Garlic",
-  "Cucumber",
-  "Wheat",
-  "Rice",
-  "Maize",
-  "Cotton",
-  "Groundnut",
-  "Soybean",
-  "Sugarcane",
-  "Mango",
-  "Banana",
-  "Grapes",
-  "Citrus",
-  "Papaya",
-  "Watermelon",
-  "Other",
+const { width } = Dimensions.get("window");
+
+const SCAN_STEPS = [
+  "Analyzing leaf texture & coloration...",
+  "Identifying fungal & bacterial markers...",
+  "Consulting agronomy disease library...",
+  "Finalizing treatment recommendations...",
 ];
 
 export default function ScanScreen() {
   const router = useRouter();
+  const { initialCrop } = useLocalSearchParams<{ initialCrop?: string }>();
   const { t } = useLanguage();
+  const { isDesktop, isTablet, isWide } = useResponsive();
+
   const cameraRef = useRef<any>(null);
 
   const [image, setImage] = useState<string | null>(null);
-  const [selectedCrop, setSelectedCrop] = useState("");
+  const [selectedCrop, setSelectedCrop] = useState<string>(initialCrop || "");
   const [customCrop, setCustomCrop] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState(0);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+
+  // Camera settings
   const [showCamera, setShowCamera] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<"back" | "front">("back");
+  const [cameraFlash, setCameraFlash] = useState<"off" | "on" | "auto">("off");
   const [zoom, setZoom] = useState(0);
-  const [trackWidth, setTrackWidth] = useState(0);
 
   const [permission, requestPermission] = useCameraPermissions();
 
-  const updateZoomFromTouch = (locationX: number) => {
-    if (trackWidth > 0) {
-      const ratio = Math.max(0, Math.min(1, locationX / trackWidth));
-      setZoom(+ratio.toFixed(2));
+  // Set initial crop if navigated from crop explorer
+  useEffect(() => {
+    if (initialCrop) {
+      setSelectedCrop(initialCrop);
     }
-  };
+  }, [initialCrop]);
 
-  // Prepare image as JPEG
+  // Loading step timer during real API call (clean, functional only)
+  useEffect(() => {
+    if (loading) {
+      const interval = setInterval(() => {
+        setLoadingStep((prev) => (prev + 1) % SCAN_STEPS.length);
+      }, 1600);
+      return () => clearInterval(interval);
+    } else {
+      setLoadingStep(0);
+    }
+  }, [loading]);
+
+  // Prepare image as compressed JPEG
   const prepareImage = async (uri: string) => {
-    // On web, uri is already a valid blob URL or data URL; ImageManipulator is unnecessary and can fail on certain browser data formats
     if (Platform.OS === "web") {
       return uri;
     }
 
-    const result = await ImageManipulator.manipulateAsync(
-      uri,
-      [],
-      {
-        compress: 0.8,
-        format: ImageManipulator.SaveFormat.JPEG,
-      }
-    );
-
-    return result.uri;
+    try {
+      const result = await ImageManipulator.manipulateAsync(
+        uri,
+        [{ resize: { width: 1200 } }],
+        {
+          compress: 0.82,
+          format: ImageManipulator.SaveFormat.JPEG,
+        }
+      );
+      return result.uri;
+    } catch {
+      return uri;
+    }
   };
 
-  // Open camera
+  // Open camera handler
   const openCamera = async () => {
-    // On Web, use standard camera launch or image picker fallback to avoid unsupported WebRTC CameraView crashes
     if (Platform.OS === "web") {
       try {
         const result = await ImagePicker.launchCameraAsync({
           mediaTypes: ["images"],
-          quality: 0.8,
+          quality: 0.85,
         });
 
         if (!result.canceled && result.assets[0]) {
           setImage(result.assets[0].uri);
+          setAnalysisError(null);
         }
-      } catch (err) {
-        // If web camera is unavailable/denied, fall back gracefully to file selection
+      } catch {
         chooseImage();
       }
       return;
     }
 
-    // On Native (Android & iOS)
     if (!permission?.granted) {
       const result = await requestPermission();
-
       if (!result.granted) {
         Alert.alert(
-          "Permission required",
-          "Please allow camera access."
+          t("cameraPermissionNeeded") || "Camera Permission Needed",
+          t("cameraPermissionDesc") ||
+            "CropDoc needs camera access so you can take clear leaf photos for disease diagnosis."
         );
         return;
       }
@@ -129,55 +155,50 @@ export default function ScanScreen() {
     setShowCamera(true);
   };
 
-  // Capture photo
+  // Capture photo from CameraView with clear tactile shutter
   const capturePhoto = async () => {
     try {
-      const photo = await cameraRef.current?.takePictureAsync({
-        quality: 0.8,
+      if (!cameraRef.current) return;
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.85,
       });
 
       if (photo?.uri) {
         const jpegUri = await prepareImage(photo.uri);
         setImage(jpegUri);
         setShowCamera(false);
+        setAnalysisError(null);
       }
     } catch (error) {
-      console.error("Camera error:", error);
-      Alert.alert("Error", "Could not capture photo.");
+      console.error("Camera capture error:", error);
+      Alert.alert("Error", "Could not capture photo. Please try again.");
     }
   };
 
   // Select image from gallery
   const chooseImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.8,
-    });
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        quality: 0.85,
+      });
 
-    if (!result.canceled && result.assets[0]) {
-      try {
+      if (!result.canceled && result.assets[0]) {
         const jpegUri = await prepareImage(result.assets[0].uri);
         setImage(jpegUri);
-      } catch (error) {
-        console.error("Image preparation error:", error);
-        Alert.alert("Error", "Could not prepare this image.");
+        setAnalysisError(null);
       }
+    } catch (error) {
+      console.error("Gallery picker error:", error);
+      Alert.alert("Error", "Could not load selected image.");
     }
   };
 
   // Analyze leaf image
   const handleAnalyze = async () => {
-    if (!image) {
-      Alert.alert("Error", "Please select an image.");
-      return;
-    }
+    if (!image || loading) return;
 
-    // Crop selection is optional.
-    // Gemini will identify the crop from the image.
-    const crop =
-      selectedCrop === "Other"
-        ? customCrop.trim()
-        : selectedCrop.trim();
+    const crop = selectedCrop === "Other" ? customCrop.trim() : selectedCrop.trim();
 
     setLoading(true);
     setAnalysisError(null);
@@ -186,15 +207,13 @@ export default function ScanScreen() {
       const response = await analyzeLeafImage(image, crop);
 
       if (!response.success || !response.result) {
-        throw new Error(
-          response.message || "Invalid response from server."
-        );
+        throw new Error(response.message || "Invalid response from server.");
       }
 
       const diagnosis = response.result;
 
       if (typeof diagnosis.isPlantLeaf !== "boolean") {
-        throw new Error("Invalid diagnosis response from server.");
+        throw new Error("Invalid diagnosis response format.");
       }
 
       const detectedCrop = diagnosis.crop || "";
@@ -202,26 +221,17 @@ export default function ScanScreen() {
       const confidence = Number(diagnosis.confidence) || 0;
 
       const symptoms = Array.isArray(diagnosis.symptoms)
-        ? diagnosis.symptoms.filter(
-            (item: unknown) => typeof item === "string"
-          )
+        ? diagnosis.symptoms.filter((item: unknown) => typeof item === "string")
         : [];
 
       const possibleCauses = Array.isArray(diagnosis.possibleCauses)
-        ? diagnosis.possibleCauses.filter(
-            (item: unknown) => typeof item === "string"
-          )
+        ? diagnosis.possibleCauses.filter((item: unknown) => typeof item === "string")
         : [];
 
-      const diagnosisStatus =
-        diagnosis.diagnosisStatus || "uncertain";
+      const diagnosisStatus = diagnosis.diagnosisStatus || "uncertain";
 
-      // Save valid leaf diagnosis in scan history
-      if (
-        diagnosis.isPlantLeaf &&
-        detectedCrop &&
-        detectedDisease
-      ) {
+      // Save to user scan history
+      if (diagnosis.isPlantLeaf && detectedCrop && detectedDisease) {
         const record: HistoryRecord = {
           id: Date.now().toString(),
           imageUri: image,
@@ -230,11 +240,10 @@ export default function ScanScreen() {
           confidence,
           date: new Date().toISOString(),
         };
-
         await saveScanRecord(record);
       }
 
-      // Navigate to result screen with ALL diagnosis details
+      // Navigate to diagnosis results screen
       router.push({
         pathname: "/result",
         params: {
@@ -262,389 +271,928 @@ export default function ScanScreen() {
       });
     } catch (error: any) {
       console.error("Analysis error:", error);
-
-      Alert.alert(
-        "Analysis Failed",
-        error.message || "Something went wrong."
+      setAnalysisError(
+        error.message ||
+          "Unable to complete diagnosis. Please ensure leaf is clear and try again."
       );
     } finally {
       setLoading(false);
     }
   };
 
-  // Camera screen
+  // Full Screen Native Camera View - Clean, NO decorative animations
   if (showCamera) {
     return (
       <View style={styles.cameraContainer}>
         <CameraView
           ref={cameraRef}
-          style={styles.camera}
-          facing="back"
+          style={styles.cameraView}
+          facing={cameraFacing}
+          flash={cameraFlash}
           zoom={zoom}
-        />
+        >
+          {/* Top Controls Overlay */}
+          <SafeAreaView style={styles.cameraTopBar}>
+            <TouchableOpacity
+              style={styles.cameraTopBtn}
+              onPress={() => setShowCamera(false)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.cameraTopBtnText}>✕ Close</Text>
+            </TouchableOpacity>
 
-        <View style={styles.zoomContainer}>
-          <TouchableOpacity
-            style={styles.zoomBtn}
-            onPress={() =>
-              setZoom((prev) => Math.max(0, +(prev - 0.1).toFixed(2)))
-            }
-            activeOpacity={0.7}
-          >
-            <Text style={styles.zoomBtnText}>−</Text>
-          </TouchableOpacity>
+            <View style={styles.cameraTopRightGroup}>
+              {/* Flash Toggle */}
+              <TouchableOpacity
+                style={styles.cameraTopBtn}
+                onPress={() =>
+                  setCameraFlash((prev) =>
+                    prev === "off" ? "on" : prev === "on" ? "auto" : "off"
+                  )
+                }
+                activeOpacity={0.7}
+              >
+                <Text style={styles.cameraTopBtnText}>
+                  {cameraFlash === "on" ? "⚡ On" : cameraFlash === "auto" ? "⚡ Auto" : "⚡ Off"}
+                </Text>
+              </TouchableOpacity>
 
-          <View
-            style={styles.zoomTrack}
-            onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
-            onStartShouldSetResponder={() => true}
-            onResponderGrant={(e) =>
-              updateZoomFromTouch(e.nativeEvent.locationX)
-            }
-            onResponderMove={(e) =>
-              updateZoomFromTouch(e.nativeEvent.locationX)
-            }
-          >
-            <View style={styles.zoomTrackBg} />
-            <View style={[styles.zoomFill, { width: `${zoom * 100}%` }]} />
-            <View
-              style={[
-                styles.zoomThumb,
-                { left: `${Math.min(94, Math.max(0, zoom * 100 - 3))}%` },
-              ]}
-            />
+              {/* Flip Camera */}
+              <TouchableOpacity
+                style={styles.cameraTopBtn}
+                onPress={() =>
+                  setCameraFacing((prev) => (prev === "back" ? "front" : "back"))
+                }
+                activeOpacity={0.7}
+              >
+                <Text style={styles.cameraTopBtnText}>🔄 Flip</Text>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+
+          {/* Simple Static Framing Guide - No animations */}
+          <View style={styles.reticleContainer}>
+            <View style={styles.reticleFrame}>
+              <View style={[styles.reticleCorner, styles.cornerTL]} />
+              <View style={[styles.reticleCorner, styles.cornerTR]} />
+              <View style={[styles.reticleCorner, styles.cornerBL]} />
+              <View style={[styles.reticleCorner, styles.cornerBR]} />
+            </View>
+            <View style={styles.guideBadge}>
+              <Text style={styles.guideBadgeText}>
+                {t("positionLeafGuide") || "Position the affected leaf clearly inside the frame."}
+              </Text>
+            </View>
           </View>
 
-          <TouchableOpacity
-            style={styles.zoomBtn}
-            onPress={() =>
-              setZoom((prev) => Math.min(1, +(prev + 0.1).toFixed(2)))
-            }
-            activeOpacity={0.7}
-          >
-            <Text style={styles.zoomBtnText}>+</Text>
-          </TouchableOpacity>
+          {/* Clear Zoom Controls */}
+          <View style={styles.zoomBar}>
+            {[
+              { label: "1x", val: 0 },
+              { label: "2x", val: 0.33 },
+              { label: "3x", val: 0.66 },
+              { label: "4x", val: 1.0 },
+            ].map((item) => {
+              const isSelected = Math.abs(zoom - item.val) < 0.15;
+              return (
+                <TouchableOpacity
+                  key={item.label}
+                  style={[styles.zoomPill, isSelected && styles.zoomPillActive]}
+                  onPress={() => setZoom(item.val)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.zoomPillText,
+                      isSelected && styles.zoomPillTextActive,
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-          <Text style={styles.zoomText}>{`${(1 + zoom * 3).toFixed(1)}x`}</Text>
-        </View>
+          {/* Bottom Controls with Prominent Shutter Button */}
+          <SafeAreaView style={styles.cameraBottomBar}>
+            <TouchableOpacity
+              style={styles.galleryShortcutBtn}
+              onPress={() => {
+                setShowCamera(false);
+                chooseImage();
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.galleryShortcutEmoji}>🖼️</Text>
+            </TouchableOpacity>
 
-        <Button
-          title={t("capturePhotoBtn")}
-          onPress={capturePhoto}
-        />
+            <TouchableOpacity
+              style={styles.shutterRing}
+              onPress={capturePhoto}
+              activeOpacity={0.65}
+            >
+              <View style={styles.shutterCore} />
+            </TouchableOpacity>
 
-        <Button
-          title={t("cancelBtn")}
-          onPress={() => setShowCamera(false)}
-        />
+            <View style={{ width: 50 }} />
+          </SafeAreaView>
+        </CameraView>
       </View>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>{t("scanTitle")}</Text>
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWide && styles.scrollContentWide,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.container, isWide && styles.containerWide]}>
+          {/* Header */}
+          <View style={styles.header}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => router.push("/(tabs)/home")}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.backIcon}>‹</Text>
+            </TouchableOpacity>
+            <View style={styles.headerTextWrap}>
+              <Text style={styles.screenTitle}>{t("scanTitle") || "Crop Scanner"}</Text>
+              <Text style={styles.screenSubtitle}>
+                {t("aiDiagnosis") || "AI Precision Disease Detection"}
+              </Text>
+            </View>
+            <View style={{ width: 40 }} />
+          </View>
 
-      <Text style={styles.description}>
-        {t("scanDescription")}
-      </Text>
+          {/* Clean Guidance Card */}
+          <View style={styles.guideBanner}>
+            <View style={styles.guideBadgeIcon}>
+              <Text style={styles.guideEmoji}>🌿</Text>
+            </View>
+            <View style={styles.guideTextWrap}>
+              <Text style={styles.guideHeading}>
+                {t("positionLeafGuide") || "Position the affected leaf clearly"}
+              </Text>
+              <Text style={styles.guideSub}>
+                {t("scanDescription") ||
+                  "Capture or select a crop leaf photo to identify crop and diseases using AI."}
+              </Text>
+            </View>
+          </View>
 
-      <Button
-        title={t("takePhotoBtn")}
-        onPress={openCamera}
-      />
+          {/* Image Capture / Preview Area */}
+          <View style={styles.dropzoneCard}>
+            {image ? (
+              <View style={styles.previewContainer}>
+                <Image
+                  source={{ uri: image }}
+                  style={styles.previewImage}
+                  resizeMode="cover"
+                />
 
-      <View style={styles.buttonSpacing}>
-        <Button
-          title={t("chooseGalleryBtn")}
-          onPress={chooseImage}
-        />
-      </View>
+                {/* Photo Action Floating Controls */}
+                {!loading && (
+                  <View style={styles.previewControls}>
+                    <TouchableOpacity
+                      style={styles.retakeBtn}
+                      onPress={openCamera}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.retakeBtnText}>📷 {t("retake") || "Retake"}</Text>
+                    </TouchableOpacity>
 
-      {image && (
-        <View>
-          <Image
-            source={{ uri: image }}
-            style={styles.preview}
-          />
+                    <TouchableOpacity
+                      style={styles.clearBtn}
+                      onPress={() => setImage(null)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.clearBtnText}>✕ {t("remove") || "Remove"}</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            ) : (
+              <View style={styles.emptyDropzone}>
+                <View style={styles.emptyDropzoneCircle}>
+                  <Text style={styles.emptyDropzoneEmoji}>📸</Text>
+                </View>
+                <Text style={styles.emptyDropzoneTitle}>
+                  {t("scanLeafNow") || "Upload a Crop Leaf Photo"}
+                </Text>
+                <Text style={styles.emptyDropzoneDesc}>
+                  {t("takePhotoGallery") ||
+                    "Take a new photo with camera or select an existing photo from gallery."}
+                </Text>
 
-          <Button
-            title={t("removeImageBtn")}
-            onPress={() => setImage(null)}
-          />
-        </View>
-      )}
+                <View style={styles.dropzoneActions}>
+                  <TouchableOpacity
+                    style={styles.dropzoneCameraBtn}
+                    onPress={openCamera}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.dropzoneCameraEmoji}>📷</Text>
+                    <Text style={styles.dropzoneCameraText}>{t("takePhoto") || "Take Photo"}</Text>
+                  </TouchableOpacity>
 
-      <Text style={styles.heading}>
-        {t("selectCropOptional")}
-      </Text>
+                  <TouchableOpacity
+                    style={styles.dropzoneGalleryBtn}
+                    onPress={chooseImage}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.dropzoneGalleryEmoji}>🖼️</Text>
+                    <Text style={styles.dropzoneGalleryText}>{t("fromGallery") || "From Gallery"}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
 
-      <Text style={styles.hint}>
-        {t("selectCropHint")}
-      </Text>
+          {/* Crop Selection Section */}
+          <View style={styles.cropSection}>
+            <View style={styles.cropSectionHeader}>
+              <Text style={styles.cropSectionTitle}>
+                {t("selectCropOptional") || "Select Crop (Optional)"}
+              </Text>
+              <Text style={styles.cropSectionSub}>
+                {t("selectCropHint") || "Helps AI narrow down species-specific pathogens"}
+              </Text>
+            </View>
 
-      <View style={styles.cropContainer}>
-        {crops.map((crop) => (
-          <Text
-            key={crop}
-            onPress={() => {
-              setSelectedCrop(
-                selectedCrop === crop ? "" : crop
-              );
-            }}
-            style={[
-              styles.cropButton,
-              selectedCrop === crop && styles.selectedCrop,
-            ]}
-          >
-            {selectedCrop === crop ? "✓ " : ""}
-            {crop}
-          </Text>
-        ))}
-      </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.cropChipScroll}
+            >
+              <TouchableOpacity
+                style={[
+                  styles.cropChip,
+                  !selectedCrop && styles.cropChipActive,
+                ]}
+                onPress={() => setSelectedCrop("")}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.cropChipEmoji}>✨</Text>
+                <Text
+                  style={[
+                    styles.cropChipText,
+                    !selectedCrop && styles.cropChipTextActive,
+                  ]}
+                >
+                  {t("autoDetectCrop") || "Auto-Detect"}
+                </Text>
+              </TouchableOpacity>
 
-      {selectedCrop === "Other" && (
-        <TextInput
-          style={styles.input}
-          placeholder={t("enterCropName")}
-          value={customCrop}
-          onChangeText={setCustomCrop}
-        />
-      )}
+              {SUPPORTED_CROPS.map((crop) => {
+                const isSelected = selectedCrop === crop.name;
+                return (
+                  <TouchableOpacity
+                    key={crop.name}
+                    style={[
+                      styles.cropChip,
+                      isSelected && styles.cropChipActive,
+                    ]}
+                    onPress={() => setSelectedCrop(crop.name)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.cropChipEmoji}>{crop.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.cropChipText,
+                        isSelected && styles.cropChipTextActive,
+                      ]}
+                    >
+                      {crop.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
 
-      {analysisError && (
-        <View style={styles.errorCard}>
-          <Text style={styles.errorTitle}>Notice</Text>
-          <Text style={styles.errorDescription}>{analysisError}</Text>
+              <TouchableOpacity
+                style={[
+                  styles.cropChip,
+                  selectedCrop === "Other" && styles.cropChipActive,
+                ]}
+                onPress={() => setSelectedCrop("Other")}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.cropChipEmoji}>🌿</Text>
+                <Text
+                  style={[
+                    styles.cropChipText,
+                    selectedCrop === "Other" && styles.cropChipTextActive,
+                  ]}
+                >
+                  {t("otherCrop") || "Other Crop"}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+
+            {selectedCrop === "Other" && (
+              <TextInput
+                style={styles.customCropInput}
+                placeholder={t("enterCropName") || "Enter crop name (e.g. Mustard, Chickpea)..."}
+                placeholderTextColor={Palette.secondaryText}
+                value={customCrop}
+                onChangeText={setCustomCrop}
+              />
+            )}
+          </View>
+
+          {/* Analysis Error Alert */}
+          {analysisError && (
+            <View style={styles.errorCard}>
+              <Text style={styles.errorEmoji}>⚠️</Text>
+              <View style={styles.errorTextWrap}>
+                <Text style={styles.errorTitle}>{t("unableToAnalyze") || "Analysis Notice"}</Text>
+                <Text style={styles.errorBody}>{analysisError}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.retryBtn}
+                onPress={handleAnalyze}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.retryBtnText}>{t("tryAgainBtn") || "Retry"}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Progress / Loading State (Clean Standard Indicator) */}
+          {loading && (
+            <View style={styles.loadingCard}>
+              <ActivityIndicator size="small" color={Palette.darkGreen} />
+              <View style={styles.loadingTextWrap}>
+                <Text style={styles.loadingTitle}>{t("analyzingLeaf") || "Analyzing Crop Leaf"}</Text>
+                <Text style={styles.loadingStepText}>
+                  {SCAN_STEPS[loadingStep]}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Analyze Action Button */}
           <TouchableOpacity
-            style={styles.retryButton}
+            style={[
+              styles.analyzeBtn,
+              (!image || loading) && styles.analyzeBtnDisabled,
+            ]}
             onPress={handleAnalyze}
-            activeOpacity={0.8}
+            disabled={!image || loading}
+            activeOpacity={0.88}
           >
-            <Text style={styles.retryButtonText}>Retry Diagnosis</Text>
+            {loading ? (
+              <ActivityIndicator size="small" color={Palette.white} />
+            ) : (
+              <View style={styles.analyzeBtnRow}>
+                <Text style={styles.analyzeBtnEmoji}>🔬</Text>
+                <Text style={styles.analyzeBtnText}>
+                  {image ? (t("analyzeLeafBtn") || "Analyze Crop Leaf") : (t("takePhotoBtn") || "Select Leaf to Analyze")}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
         </View>
-      )}
-
-      <View style={styles.analyzeButton}>
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator
-              size="large"
-              color="green"
-            />
-            <Text style={styles.loadingText}>
-              {t("analyzingLeaf")}
-            </Text>
-          </View>
-        ) : (
-          <Button
-            title={t("analyzeLeafBtn")}
-            onPress={handleAnalyze}
-          />
-        )}
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: Palette.appBackground,
+  },
+  scrollContent: {
+    padding: Spacing.lg,
+    paddingBottom: Spacing["5xl"],
+  },
+  scrollContentWide: {
+    paddingVertical: Spacing["3xl"],
+    alignItems: "center",
+  },
   container: {
-    padding: 20,
-    backgroundColor: "#F5FAF5",
-    flexGrow: 1,
-  },
-
-  title: {
-    fontSize: 25,
-    fontWeight: "bold",
-    marginBottom: 10,
-    color: "#1B5E20",
-  },
-
-  description: {
-    fontSize: 15,
-    marginBottom: 20,
-    color: "#555",
-    lineHeight: 22,
-  },
-
-  buttonSpacing: {
-    marginTop: 12,
-  },
-
-  heading: {
-    fontSize: 19,
-    fontWeight: "bold",
-    marginTop: 25,
-    marginBottom: 8,
-  },
-
-  hint: {
-    fontSize: 13,
-    color: "#666",
-    marginBottom: 14,
-    lineHeight: 19,
-  },
-
-  preview: {
     width: "100%",
-    height: 250,
-    resizeMode: "cover",
-    marginTop: 20,
-    marginBottom: 12,
-    borderRadius: 12,
   },
-
-  cropContainer: {
+  containerWide: {
+    maxWidth: 720,
+  },
+  header: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: Spacing.lg,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Palette.cardBackground,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    alignItems: "center",
+    justifyContent: "center",
+    ...Shadows.subtle,
+  },
+  backIcon: {
+    fontSize: 26,
+    color: Palette.darkGreen,
+    fontWeight: "700",
+    marginTop: -3,
+  },
+  headerTextWrap: {
+    flex: 1,
+    alignItems: "center",
+  },
+  screenTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: "900",
+    color: Palette.darkGreen,
+  },
+  screenSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    fontWeight: "600",
   },
 
-  cropButton: {
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: "#E8F5E9",
+  // Visual Guide
+  guideBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.lightGreen,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Palette.pastelGreen,
+    gap: Spacing.md,
+  },
+  guideBadgeIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Palette.white,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  guideEmoji: {
+    fontSize: 22,
+  },
+  guideTextWrap: {
+    flex: 1,
+  },
+  guideHeading: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.darkGreen,
+    marginBottom: 2,
+  },
+  guideSub: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.primaryText,
+    lineHeight: 17,
+  },
+
+  // Dropzone
+  dropzoneCard: {
+    backgroundColor: Palette.cardBackground,
+    borderRadius: BorderRadius["2xl"],
+    borderWidth: 1.5,
+    borderColor: Palette.border,
     overflow: "hidden",
+    marginBottom: Spacing.xl,
+    ...Shadows.card,
   },
-
-  selectedCrop: {
-    backgroundColor: "#2E7D32",
-    color: "white",
-  },
-
-  input: {
-    borderWidth: 1,
-    borderColor: "#2E7D32",
-    padding: 12,
-    borderRadius: 10,
-    marginTop: 15,
-  },
-
-  errorCard: {
-    backgroundColor: "#FFEBEE",
-    borderWidth: 1,
-    borderColor: "#EF9A9A",
-    borderRadius: 12,
-    padding: 16,
-    marginTop: 20,
+  emptyDropzone: {
+    padding: Spacing["2xl"],
     alignItems: "center",
   },
-
-  errorTitle: {
-    fontSize: 16,
-    fontWeight: "bold",
-    color: "#C62828",
-    marginBottom: 6,
+  emptyDropzoneCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Palette.lightGreen,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: Spacing.md,
   },
-
-  errorDescription: {
-    fontSize: 14,
-    color: "#B71C1C",
+  emptyDropzoneEmoji: {
+    fontSize: 32,
+  },
+  emptyDropzoneTitle: {
+    fontSize: Typography.sizes.md,
+    fontWeight: "800",
+    color: Palette.primaryText,
+    marginBottom: Spacing.xs,
+  },
+  emptyDropzoneDesc: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
     textAlign: "center",
-    lineHeight: 20,
-    marginBottom: 12,
+    lineHeight: 18,
+    marginBottom: Spacing.xl,
+    maxWidth: 320,
   },
-
-  retryButton: {
-    backgroundColor: "#D32F2F",
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    borderRadius: 8,
+  dropzoneActions: {
+    flexDirection: "row",
+    gap: Spacing.md,
+    width: "100%",
+    maxWidth: 380,
   },
-
-  retryButtonText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "bold",
-  },
-
-  analyzeButton: {
-    marginTop: 25,
-    marginBottom: 30,
-  },
-
-  loadingContainer: {
+  dropzoneCameraBtn: {
+    flex: 1,
+    flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    justifyContent: "center",
+    backgroundColor: Palette.primaryGreen,
+    paddingVertical: 13,
+    borderRadius: BorderRadius.lg,
+    gap: Spacing.xs,
+    ...Shadows.card,
+  },
+  dropzoneCameraEmoji: {
+    fontSize: 16,
+  },
+  dropzoneCameraText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.white,
+  },
+  dropzoneGalleryBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Palette.lightGreen,
+    paddingVertical: 13,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1.5,
+    borderColor: Palette.border,
+    gap: Spacing.xs,
+  },
+  dropzoneGalleryEmoji: {
+    fontSize: 16,
+  },
+  dropzoneGalleryText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "700",
+    color: Palette.darkGreen,
   },
 
-  loadingText: {
-    color: "#2E7D32",
-    fontSize: 14,
+  // Preview
+  previewContainer: {
+    height: 300,
+    width: "100%",
+    position: "relative",
+    backgroundColor: "#112018",
+  },
+  previewImage: {
+    width: "100%",
+    height: "100%",
+  },
+  previewControls: {
+    position: "absolute",
+    bottom: Spacing.md,
+    left: Spacing.md,
+    right: Spacing.md,
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  retakeBtn: {
+    backgroundColor: "rgba(50, 107, 66, 0.92)",
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: BorderRadius.pill,
+  },
+  retakeBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.white,
+  },
+  clearBtn: {
+    backgroundColor: "rgba(0,0,0,0.65)",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: BorderRadius.pill,
+  },
+  clearBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.white,
   },
 
+  // Crop selection
+  cropSection: {
+    marginBottom: Spacing.xl,
+  },
+  cropSectionHeader: {
+    marginBottom: Spacing.md,
+  },
+  cropSectionTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.primaryText,
+    marginBottom: 2,
+  },
+  cropSectionSub: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+  },
+  cropChipScroll: {
+    gap: Spacing.sm,
+    paddingBottom: Spacing.xs,
+  },
+  cropChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.cardBackground,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.pill,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    gap: 6,
+    ...Shadows.subtle,
+  },
+  cropChipActive: {
+    backgroundColor: Palette.lightGreen,
+    borderColor: Palette.primaryGreen,
+  },
+  cropChipEmoji: {
+    fontSize: 16,
+  },
+  cropChipText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.secondaryText,
+  },
+  cropChipTextActive: {
+    color: Palette.darkGreen,
+    fontWeight: "800",
+  },
+  customCropInput: {
+    backgroundColor: Palette.cardBackground,
+    borderWidth: 1.5,
+    borderColor: Palette.border,
+    borderRadius: BorderRadius.lg,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+    fontSize: Typography.sizes.sm,
+    color: Palette.primaryText,
+    marginTop: Spacing.md,
+  },
+
+  // Error Card
+  errorCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FDF2F2",
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: "#FAD7D7",
+    marginBottom: Spacing.xl,
+    gap: Spacing.sm,
+  },
+  errorEmoji: {
+    fontSize: 22,
+  },
+  errorTextWrap: {
+    flex: 1,
+  },
+  errorTitle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.error,
+    marginBottom: 2,
+  },
+  errorBody: {
+    fontSize: Typography.sizes.xs,
+    color: "#7D2222",
+    lineHeight: 16,
+  },
+  retryBtn: {
+    backgroundColor: Palette.error,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.pill,
+  },
+  retryBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.white,
+  },
+
+  // Loading State
+  loadingCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.lightGreen,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Palette.softSage,
+    marginBottom: Spacing.xl,
+    gap: Spacing.md,
+  },
+  loadingTextWrap: {
+    flex: 1,
+  },
+  loadingTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.darkGreen,
+    marginBottom: 2,
+  },
+  loadingStepText: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.primaryText,
+  },
+
+  // CTA
+  analyzeBtn: {
+    backgroundColor: Palette.darkGreen,
+    paddingVertical: 16,
+    borderRadius: BorderRadius.xl,
+    alignItems: "center",
+    justifyContent: "center",
+    ...Shadows.elevated,
+  },
+  analyzeBtnDisabled: {
+    backgroundColor: Palette.softSage,
+    opacity: 0.7,
+  },
+  analyzeBtnRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  analyzeBtnEmoji: {
+    fontSize: 20,
+  },
+  analyzeBtnText: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "800",
+    color: Palette.white,
+  },
+
+  // Full Screen Camera View styles
   cameraContainer: {
     flex: 1,
-    backgroundColor: "black",
+    backgroundColor: "#000",
   },
-
-  camera: {
+  cameraView: {
     flex: 1,
+    justifyContent: "space-between",
   },
-
-  zoomContainer: {
+  cameraTopBar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: "rgba(0, 0, 0, 0.8)",
-    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Platform.OS === "android" ? 40 : 10,
   },
-
-  zoomBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
+  cameraTopBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.3)",
+  },
+  cameraTopBtnText: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.white,
+    fontWeight: "800",
+  },
+  cameraTopRightGroup: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  reticleContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  reticleFrame: {
+    width: 270,
+    height: 270,
+    position: "relative",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.3)",
+    borderRadius: 24,
+  },
+  reticleCorner: {
+    position: "absolute",
+    width: 34,
+    height: 34,
+    borderColor: Palette.primaryGreen,
+  },
+  cornerTL: {
+    top: -2,
+    left: -2,
+    borderTopWidth: 4,
+    borderLeftWidth: 4,
+    borderTopLeftRadius: 16,
+  },
+  cornerTR: {
+    top: -2,
+    right: -2,
+    borderTopWidth: 4,
+    borderRightWidth: 4,
+    borderTopRightRadius: 16,
+  },
+  cornerBL: {
+    bottom: -2,
+    left: -2,
+    borderBottomWidth: 4,
+    borderLeftWidth: 4,
+    borderBottomLeftRadius: 16,
+  },
+  cornerBR: {
+    bottom: -2,
+    right: -2,
+    borderBottomWidth: 4,
+    borderRightWidth: 4,
+    borderBottomRightRadius: 16,
+  },
+  guideBadge: {
+    backgroundColor: "rgba(38, 61, 44, 0.9)",
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: BorderRadius.pill,
+    marginTop: 20,
+    borderWidth: 1,
+    borderColor: Palette.primaryGreen,
+  },
+  guideBadgeText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.white,
+  },
+  zoomBar: {
+    flexDirection: "row",
+    alignSelf: "center",
+    backgroundColor: "rgba(0,0,0,0.65)",
+    borderRadius: BorderRadius.pill,
+    padding: 4,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.2)",
+  },
+  zoomPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.pill,
+  },
+  zoomPillActive: {
+    backgroundColor: Palette.primaryGreen,
+  },
+  zoomPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: "rgba(255,255,255,0.8)",
+  },
+  zoomPillTextActive: {
+    color: Palette.white,
+    fontWeight: "900",
+  },
+  cameraBottomBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    paddingBottom: Platform.OS === "ios" ? 34 : 24,
+    paddingHorizontal: 20,
+  },
+  galleryShortcutBtn: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: "rgba(255,255,255,0.3)",
     alignItems: "center",
     justifyContent: "center",
   },
-
-  zoomBtnText: {
-    color: "#FFFFFF",
-    fontSize: 20,
-    fontWeight: "bold",
-    lineHeight: 22,
+  galleryShortcutEmoji: {
+    fontSize: 24,
   },
-
-  zoomTrack: {
-    flex: 1,
-    height: 32,
+  shutterRing: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 4,
+    borderColor: Palette.white,
+    alignItems: "center",
     justifyContent: "center",
-    position: "relative",
+    backgroundColor: "rgba(255,255,255,0.15)",
   },
-
-  zoomTrackBg: {
-    height: 4,
-    width: "100%",
-    backgroundColor: "rgba(255, 255, 255, 0.3)",
-    borderRadius: 2,
-  },
-
-  zoomFill: {
-    height: 4,
-    backgroundColor: "#4CAF50",
-    borderRadius: 2,
-    position: "absolute",
-    left: 0,
-  },
-
-  zoomThumb: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: "#FFFFFF",
-    position: "absolute",
-    top: 9,
-  },
-
-  zoomText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
-    minWidth: 36,
-    textAlign: "right",
+  shutterCore: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Palette.white,
   },
 });

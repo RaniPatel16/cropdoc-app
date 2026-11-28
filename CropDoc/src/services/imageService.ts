@@ -1,3 +1,19 @@
+/**
+ * CropDoc - Image Upload & Diagnosis Service (imageService.ts)
+ * 
+ * WHY THIS FILE EXISTS:
+ * This service packages the captured leaf photo and selected crop name into an HTTP multipart/form-data
+ * request and uploads it to the Node.js Express backend endpoint (`POST /api/diagnose`).
+ * 
+ * WHY WE WROTE THIS CODE:
+ * 1. Cross-Platform Upload Handling:
+ *    - On Web: Converts data URIs to standard browser `Blob`/`File` objects.
+ *    - On Mobile (iOS/Android): Uses `expo-file-system` uploadAsync to stream the file directly from device storage.
+ * 2. Timeout Protection: Uses `AbortController` (45-second timeout) so the app never freezes indefinitely
+ *    if the farmer experiences weak network reception.
+ * 3. Multer Compatibility: Ensures MIME type is sent as `image/jpeg` so backend Multer correctly receives the buffer.
+ */
+
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import { API_CONFIG } from "./apiConfig";

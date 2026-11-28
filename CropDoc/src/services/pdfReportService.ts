@@ -1,3 +1,18 @@
+/**
+ * CropDoc - Agronomy PDF Report Generator (pdfReportService.ts)
+ * 
+ * WHY THIS FILE EXISTS:
+ * Farmers and agricultural extension workers need physical or shareable diagnostic reports
+ * to consult local agronomists, Krishi Vigyan Kendras, or purchase appropriate fungicides.
+ * 
+ * WHY WE WROTE THIS CODE:
+ * 1. HTML-to-PDF Rendering: Uses `expo-print` to convert a styled, printable HTML template
+ *    into an official PDF document containing the scanned leaf photo, disease name, and dosages.
+ * 2. Instant Sharing: Uses `expo-sharing` so the farmer can immediately send the PDF report via WhatsApp
+ *    or save it to their device files with one tap.
+ * 3. Report Archiving: Saves a record to `storageService` so the PDF remains accessible in `reports.tsx`.
+ */
+
 import { Platform } from "react-native";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";

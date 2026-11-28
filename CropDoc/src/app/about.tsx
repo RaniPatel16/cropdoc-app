@@ -8,96 +8,120 @@ import {
   ScrollView,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useResponsive } from "../hooks/useResponsive";
+import {
+  Palette,
+  Typography,
+  Spacing,
+  BorderRadius,
+  Shadows,
+} from "../constants/theme";
 
 export default function AboutScreen() {
   const router = useRouter();
+  const { isWide } = useResponsive();
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWide && styles.scrollContentWide,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Text style={styles.backText}>‹</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>About CropDoc</Text>
-          <View style={styles.headerSpace} />
-        </View>
-
-        {/* Brand Hero */}
-        <View style={styles.heroCard}>
-          <View style={styles.logoBadge}>
-            <Text style={styles.logoEmoji}>🌱</Text>
+        <View style={[styles.container, isWide && styles.containerWide]}>
+          {/* Header */}
+          <View style={styles.header}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => router.back()}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.backIcon}>‹</Text>
+            </TouchableOpacity>
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.headerTitle}>About CropDoc</Text>
+              <Text style={styles.headerSubtitle}>Precision Plant Health</Text>
+            </View>
+            <View style={{ width: 40 }} />
           </View>
-          <Text style={styles.appName}>CropDoc</Text>
-          <Text style={styles.version}>Version 1.0.0 (Release Build 100)</Text>
-          <Text style={styles.tagline}>
-            Smart Plant Pathology & Crop Protection
-          </Text>
-        </View>
 
-        {/* Purpose */}
-        <Text style={styles.sectionHeader}>Purpose of the Application</Text>
-        <View style={styles.card}>
-          <Text style={styles.bodyText}>
-            CropDoc was engineered to democratize access to agronomic expertise
-            for smallholder farmers and agricultural communities.
-          </Text>
-          <Text style={[styles.bodyText, { marginTop: 10 }]}>
-            By transforming everyday smartphone cameras into field diagnostics
-            laboratories, CropDoc enables early identification of foliar
-            infections before diseases spread across entire fields.
-          </Text>
-        </View>
+          {/* Brand Hero */}
+          <View style={styles.heroCard}>
+            <View style={styles.logoBadge}>
+              <Text style={styles.logoEmoji}>🌱</Text>
+            </View>
+            <Text style={styles.appName}>CropDoc</Text>
+            <Text style={styles.version}>Version 2.1.0 · Smart Agronomy Platform</Text>
+            <Text style={styles.tagline}>
+              Smart Plant Pathology & Precision Farming
+            </Text>
+          </View>
 
-        {/* Key Pillars */}
-        <Text style={styles.sectionHeader}>Key Capabilities</Text>
-        <View style={styles.card}>
-          <View style={styles.featureRow}>
-            <Text style={styles.featureIcon}>🔬</Text>
-            <View style={styles.featureInfo}>
-              <Text style={styles.featureTitle}>Instant Field Analysis</Text>
-              <Text style={styles.featureDesc}>
-                Rapid classification of foliar blight, rust, and leaf spot.
-              </Text>
+          {/* Purpose */}
+          <Text style={styles.sectionHeader}>Purpose & Mission</Text>
+          <View style={styles.card}>
+            <Text style={styles.bodyText}>
+              CropDoc was engineered to democratize access to agronomic expertise
+              for agricultural communities, farmers, and growers worldwide.
+            </Text>
+            <Text style={[styles.bodyText, { marginTop: 10 }]}>
+              By transforming smartphone cameras into instant field diagnostics
+              laboratories, CropDoc enables early identification of foliar
+              infections before diseases spread across entire fields.
+            </Text>
+          </View>
+
+          {/* Key Capabilities */}
+          <Text style={styles.sectionHeader}>Key Capabilities</Text>
+          <View style={styles.card}>
+            <View style={styles.featureRow}>
+              <View style={styles.featureIconWrap}>
+                <Text style={styles.featureIcon}>🔬</Text>
+              </View>
+              <View style={styles.featureInfo}>
+                <Text style={styles.featureTitle}>Instant Field Analysis</Text>
+                <Text style={styles.featureDesc}>
+                  Rapid identification of foliar blight, rust, leaf spots, and bacterial wilts.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.featureRow}>
+              <View style={styles.featureIconWrap}>
+                <Text style={styles.featureIcon}>🌿</Text>
+              </View>
+              <View style={styles.featureInfo}>
+                <Text style={styles.featureTitle}>Dual Treatment Protocols</Text>
+                <Text style={styles.featureDesc}>
+                  Eco-friendly organic options alongside scientific chemical fungicide dosages.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.featureRow}>
+              <View style={styles.featureIconWrap}>
+                <Text style={styles.featureIcon}>🛡️</Text>
+              </View>
+              <View style={styles.featureInfo}>
+                <Text style={styles.featureTitle}>Preventive Agronomy Care</Text>
+                <Text style={styles.featureDesc}>
+                  Practical crop spacing, drip watering, and rotation best practices.
+                </Text>
+              </View>
             </View>
           </View>
 
-          <View style={styles.divider} />
-
-          <View style={styles.featureRow}>
-            <Text style={styles.featureIcon}>🌿</Text>
-            <View style={styles.featureInfo}>
-              <Text style={styles.featureTitle}>Dual Treatment Pathways</Text>
-              <Text style={styles.featureDesc}>
-                Eco-friendly organic options alongside targeted chemical sprays.
-              </Text>
-            </View>
+          {/* Footer */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>Designed for Agricultural Resilience</Text>
+            <Text style={styles.copyright}>© 2026 CropDoc. All rights reserved.</Text>
           </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.featureRow}>
-            <Text style={styles.featureIcon}>🛡️</Text>
-            <View style={styles.featureInfo}>
-              <Text style={styles.featureTitle}>Preventive Care</Text>
-              <Text style={styles.featureDesc}>
-                Practical spacing, watering, and crop rotation strategies.
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Designed for Agricultural Resilience</Text>
-          <Text style={styles.copyright}>© 2026 CropDoc. All rights reserved.</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -105,143 +129,172 @@ export default function AboutScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
-    backgroundColor: "#F4F8F4",
+    backgroundColor: Palette.warmCream,
   },
   scrollContent: {
-    padding: 20,
-    paddingBottom: 36,
+    padding: Spacing.lg,
+    paddingBottom: Spacing["5xl"],
   },
-
-  // Header
+  scrollContentWide: {
+    paddingVertical: Spacing["3xl"],
+    alignItems: "center",
+  },
+  container: {
+    width: "100%",
+  },
+  containerWide: {
+    maxWidth: 680,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: "#E8F5E9",
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.border,
     alignItems: "center",
     justifyContent: "center",
+    ...Shadows.subtle,
   },
-  backText: {
-    fontSize: 28,
-    color: "#2E7D32",
-    lineHeight: 32,
+  backIcon: {
+    fontSize: 26,
+    color: Palette.forestGreen,
+    fontWeight: "700",
+    marginTop: -3,
+  },
+  headerTitleWrap: {
+    flex: 1,
+    alignItems: "center",
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#1F2D20",
+    fontSize: Typography.sizes.base,
+    fontWeight: "900",
+    color: Palette.forestGreen,
   },
-  headerSpace: {
-    width: 40,
+  headerSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    fontWeight: "600",
   },
-
-  // Hero
   heroCard: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 22,
-    padding: 24,
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing["2xl"],
     alignItems: "center",
-    marginBottom: 24,
+    marginBottom: Spacing.xl,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    ...Shadows.card,
   },
   logoBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "#FFFFFF",
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    backgroundColor: Palette.softMint,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
+    marginBottom: Spacing.sm,
+    borderWidth: 1.5,
+    borderColor: Palette.freshGreen,
   },
   logoEmoji: {
-    fontSize: 32,
+    fontSize: 28,
   },
   appName: {
-    fontSize: 26,
+    fontSize: Typography.sizes.xl,
     fontWeight: "900",
-    color: "#FFFFFF",
+    color: Palette.forestGreen,
+    letterSpacing: -0.3,
     marginBottom: 2,
   },
   version: {
-    fontSize: 12,
-    color: "#C8E6C9",
-    fontWeight: "600",
-    marginBottom: 6,
+    fontSize: Typography.sizes.xs,
+    color: Palette.mutedText,
+    marginBottom: Spacing.sm,
   },
   tagline: {
-    fontSize: 14,
-    color: "#E8F5E9",
-  },
-
-  sectionHeader: {
-    fontSize: 14,
+    fontSize: Typography.sizes.xs,
     fontWeight: "700",
-    color: "#6B7D6B",
-    marginBottom: 8,
-    marginLeft: 4,
+    color: Palette.primaryText,
+    textAlign: "center",
+  },
+  sectionHeader: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.forestGreen,
+    marginBottom: Spacing.sm,
+    marginTop: Spacing.md,
   },
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 18,
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
     borderWidth: 1,
-    borderColor: "#E0EAE0",
-    marginBottom: 20,
+    borderColor: Palette.border,
+    marginBottom: Spacing.lg,
+    ...Shadows.card,
   },
   bodyText: {
-    fontSize: 14,
-    lineHeight: 22,
-    color: "#3B4B3B",
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    lineHeight: 19,
   },
-
   featureRow: {
     flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.md,
+  },
+  featureIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Palette.softMint,
     alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
   },
   featureIcon: {
-    fontSize: 24,
-    marginRight: 14,
+    fontSize: 18,
   },
   featureInfo: {
     flex: 1,
   },
   featureTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#1F2D20",
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.primaryText,
     marginBottom: 2,
   },
   featureDesc: {
-    fontSize: 13,
-    color: "#6B756B",
-    lineHeight: 18,
+    fontSize: 11,
+    color: Palette.secondaryText,
+    lineHeight: 16,
   },
   divider: {
     height: 1,
-    backgroundColor: "#F0F4F0",
-    marginVertical: 12,
+    backgroundColor: Palette.border,
+    marginVertical: Spacing.md,
   },
-
   footer: {
     alignItems: "center",
-    marginTop: 10,
-    marginBottom: 10,
+    paddingVertical: Spacing.xl,
   },
   footerText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#6B7D6B",
+    fontSize: Typography.sizes.xs,
+    fontWeight: "700",
+    color: Palette.forestGreen,
+    marginBottom: 2,
   },
   copyright: {
     fontSize: 11,
-    color: "#9AABA9",
-    marginTop: 4,
+    color: Palette.mutedText,
   },
 });

@@ -1,3 +1,20 @@
+/**
+ * CropDoc - Backend REST API Entry Point (server.js)
+ * 
+ * WHY THIS FILE EXISTS:
+ * This is the central server application for CropDoc. It handles:
+ * 1. User Authentication routes (/api/auth/register, /api/auth/login)
+ * 2. User Data Synchronization routes (/api/user/history, /api/user/saved, /api/user/reports)
+ * 3. Crop Disease AI Diagnosis (/api/diagnose) using Google Gemini Vision API
+ * 4. Agronomy Pathology Database queries (/api/diseases/:crop/:disease)
+ * 
+ * WHY WE WROTE THIS CODE:
+ * - Express: Fast, asynchronous web server framework for routing and middleware.
+ * - Multer: In-memory buffer parser to accept camera image uploads without saving temporary files to disk.
+ * - Mongoose: Connects to MongoDB Atlas cloud database to store user records securely.
+ * - Google GenAI SDK: Passes the uploaded leaf photo buffer to Gemini Vision model to detect plant disease.
+ */
+
 require("dotenv").config();
 
 const express = require("express");
@@ -6,6 +23,8 @@ const multer = require("multer");
 const mongoose = require("mongoose");
 const { GoogleGenAI } = require("@google/genai");
 const Disease = require("./models/Disease");
+const authRoutes = require("./routes/authRoutes");
+const userDataRoutes = require("./routes/userDataRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -55,6 +74,24 @@ const MODELS = [
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+// Database connection middleware for MongoDB-dependent routes
+const ensureDbConnected = async (req, res, next) => {
+  try {
+    await connectToDatabase();
+    next();
+  } catch (error) {
+    console.error("Database connection failure:", error.message);
+    return res.status(503).json({
+      success: false,
+      message: "Database connection unavailable. Please check your network or database configuration.",
+    });
+  }
+};
+
+// Mount Authentication & User-Specific Data Routes
+app.use("/api/auth", ensureDbConnected, authRoutes);
+app.use("/api/user", ensureDbConnected, userDataRoutes);
 
 // Image upload configuration
 const upload = multer({

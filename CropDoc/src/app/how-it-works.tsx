@@ -8,6 +8,14 @@ import {
   ScrollView,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useResponsive } from "../hooks/useResponsive";
+import {
+  Palette,
+  Typography,
+  Spacing,
+  BorderRadius,
+  Shadows,
+} from "../constants/theme";
 
 const STEPS = [
   {
@@ -44,149 +52,196 @@ const STEPS = [
 
 export default function HowItWorksScreen() {
   const router = useRouter();
+  const { isWide } = useResponsive();
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWide && styles.scrollContentWide,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Text style={styles.backText}>‹</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>How It Works</Text>
-          <View style={styles.headerSpace} />
-        </View>
-
-        {/* Hero Card */}
-        <View style={styles.heroCard}>
-          <Text style={styles.heroEmoji}>💡</Text>
-          <Text style={styles.heroTitle}>Simple 5-Step Diagnostics</Text>
-          <Text style={styles.heroSubtitle}>
-            CropDoc assists farmers in catching plant diseases early to protect crop yields.
-          </Text>
-        </View>
-
-        {/* 5 Steps */}
-        {STEPS.map((item) => (
-          <View key={item.step} style={styles.stepCard}>
-            <View style={styles.stepNumberBadge}>
-              <Text style={styles.stepNumberText}>{item.step}</Text>
+        <View style={[styles.container, isWide && styles.containerWide]}>
+          {/* Header */}
+          <View style={styles.header}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => router.back()}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.backIcon}>‹</Text>
+            </TouchableOpacity>
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.headerTitle}>How It Works</Text>
+              <Text style={styles.headerSubtitle}>5-Step Diagnosis Protocol</Text>
             </View>
-
-            <View style={styles.stepContent}>
-              <View style={styles.stepTitleRow}>
-                <Text style={styles.stepEmoji}>{item.emoji}</Text>
-                <Text style={styles.stepTitle}>{item.title}</Text>
-              </View>
-              <Text style={styles.stepDesc}>{item.desc}</Text>
-            </View>
+            <View style={{ width: 40 }} />
           </View>
-        ))}
 
-        {/* Action Button */}
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => router.push("/(tabs)/scan")}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.actionBtnText}>📷 Try Leaf Scan Now</Text>
-        </TouchableOpacity>
+          {/* Hero Card */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroBadge}>
+              <Text style={styles.heroEmoji}>💡</Text>
+            </View>
+            <Text style={styles.heroTitle}>Simple 5-Step Diagnostics</Text>
+            <Text style={styles.heroSubtitle}>
+              CropDoc assists farmers in catching plant diseases early to protect crop yields and reduce chemical wastage.
+            </Text>
+          </View>
+
+          {/* Steps */}
+          <View style={styles.stepsContainer}>
+            {STEPS.map((item) => (
+              <View key={item.step} style={styles.stepCard}>
+                <View style={styles.stepNumBadge}>
+                  <Text style={styles.stepNumText}>{item.step}</Text>
+                </View>
+
+                <View style={styles.stepContent}>
+                  <View style={styles.stepTitleRow}>
+                    <Text style={styles.stepEmoji}>{item.emoji}</Text>
+                    <Text style={styles.stepTitle}>{item.title}</Text>
+                  </View>
+                  <Text style={styles.stepDesc}>{item.desc}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+
+          {/* Action Button */}
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => router.push("/(tabs)/scan")}
+            activeOpacity={0.88}
+          >
+            <Text style={styles.actionBtnEmoji}>📷</Text>
+            <Text style={styles.actionBtnText}>Try Leaf Scan Now</Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
-    backgroundColor: "#F4F8F4",
+    backgroundColor: Palette.warmCream,
   },
   scrollContent: {
-    padding: 20,
-    paddingBottom: 36,
+    padding: Spacing.lg,
+    paddingBottom: Spacing["5xl"],
   },
-
-  // Header
+  scrollContentWide: {
+    paddingVertical: Spacing["3xl"],
+    alignItems: "center",
+  },
+  container: {
+    width: "100%",
+  },
+  containerWide: {
+    maxWidth: 680,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: "#E8F5E9",
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.border,
     alignItems: "center",
     justifyContent: "center",
+    ...Shadows.subtle,
   },
-  backText: {
-    fontSize: 28,
-    color: "#2E7D32",
-    lineHeight: 32,
+  backIcon: {
+    fontSize: 26,
+    color: Palette.forestGreen,
+    fontWeight: "700",
+    marginTop: -3,
+  },
+  headerTitleWrap: {
+    flex: 1,
+    alignItems: "center",
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#1F2D20",
+    fontSize: Typography.sizes.base,
+    fontWeight: "900",
+    color: Palette.forestGreen,
   },
-  headerSpace: {
-    width: 40,
+  headerSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    fontWeight: "600",
   },
-
-  // Hero
   heroCard: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 20,
+    backgroundColor: Palette.forestGreen,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.xl,
+    alignItems: "center",
+    marginBottom: Spacing.xl,
+    ...Shadows.elevated,
   },
-  heroEmoji: {
-    fontSize: 32,
-    marginBottom: 8,
-  },
-  heroTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    marginBottom: 6,
-  },
-  heroSubtitle: {
-    fontSize: 13,
-    color: "#C8E6C9",
-    lineHeight: 19,
-  },
-
-  // Steps
-  stepCard: {
-    flexDirection: "row",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#E0EAE0",
-  },
-  stepNumberBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#E8F5E9",
+  heroBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.18)",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 14,
+    marginBottom: Spacing.sm,
   },
-  stepNumberText: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#2E7D32",
+  heroEmoji: {
+    fontSize: 24,
+  },
+  heroTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: "900",
+    color: Palette.white,
+    marginBottom: 4,
+    textAlign: "center",
+  },
+  heroSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.softMint,
+    textAlign: "center",
+    lineHeight: 18,
+    maxWidth: 420,
+  },
+  stepsContainer: {
+    gap: Spacing.md,
+    marginBottom: Spacing.xl,
+  },
+  stepCard: {
+    flexDirection: "row",
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    gap: Spacing.md,
+    ...Shadows.card,
+  },
+  stepNumBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Palette.softMint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+  },
+  stepNumText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "900",
+    color: Palette.forestGreen,
   },
   stepContent: {
     flex: 1,
@@ -194,34 +249,38 @@ const styles = StyleSheet.create({
   stepTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 6,
+    gap: 6,
+    marginBottom: 4,
   },
   stepEmoji: {
-    fontSize: 18,
-    marginRight: 8,
+    fontSize: 16,
   },
   stepTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1F2D20",
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.primaryText,
   },
   stepDesc: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: "#5B6B5B",
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    lineHeight: 18,
   },
-
-  // Action
   actionBtn: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 15,
-    paddingVertical: 16,
+    flexDirection: "row",
     alignItems: "center",
-    marginTop: 10,
+    justifyContent: "center",
+    backgroundColor: Palette.forestGreen,
+    borderRadius: BorderRadius.lg,
+    paddingVertical: 14,
+    gap: Spacing.xs,
+    ...Shadows.card,
+  },
+  actionBtnEmoji: {
+    fontSize: 18,
   },
   actionBtnText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "700",
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.white,
   },
 });

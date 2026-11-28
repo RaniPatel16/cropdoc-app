@@ -1,4 +1,19 @@
-import React, { useState, useEffect, useCallback } from "react";
+/**
+ * CropDoc - Agronomy PDF Reports Archive (reports.tsx)
+ * 
+ * WHY THIS FILE EXISTS:
+ * When farmers generate PDF reports from leaf diagnoses, this screen serves as their permanent
+ * agronomy document archive.
+ * 
+ * WHY WE WROTE THIS CODE:
+ * 1. Offline Document Access: Farmers can view, re-open, print, or re-share generated PDF reports
+ *    without having to scan the leaf again.
+ * 2. Instant WhatsApp Sharing: Direct action button to send the PDF report to agricultural dealers
+ *    or local plant pathology experts.
+ * 3. Search & Delete: Includes keyword search by crop/disease and safe report deletion.
+ */
+
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   SafeAreaView,
   View,
@@ -8,6 +23,9 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  TextInput,
+  Platform,
+  Animated,
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import {
@@ -17,12 +35,23 @@ import {
 } from "../services/storageService";
 import { generateAndSharePdfReport } from "../services/pdfReportService";
 import { useLanguage } from "../context/LanguageContext";
+import { useResponsive } from "../hooks/useResponsive";
+import {
+  Palette,
+  Typography,
+  Spacing,
+  BorderRadius,
+  Shadows,
+} from "../constants/theme";
 
 export default function ReportsScreen() {
   const router = useRouter();
   const { t } = useLanguage();
+  const { isWide } = useResponsive();
+
   const [reports, setReports] = useState<PdfReportRecord[]>([]);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const loadReports = async () => {
     const list = await getPdfReports();
@@ -53,12 +82,12 @@ export default function ReportsScreen() {
 
   const handleDeleteReport = (item: PdfReportRecord) => {
     Alert.alert(
-      t("deleteReportTitle"),
-      `${t("deleteReportMsg")} (${item.crop} - ${item.disease})`,
+      t("deleteReportTitle") || "Delete Report",
+      `${t("deleteReportMsg") || "Delete PDF report for"} (${item.crop} - ${item.disease})?`,
       [
-        { text: t("cancelBtn"), style: "cancel" },
+        { text: t("cancelBtn") || "Cancel", style: "cancel" },
         {
-          text: t("deleteBtn"),
+          text: t("deleteBtn") || "Delete",
           style: "destructive",
           onPress: async () => {
             await deletePdfReportRecord(item.id);
@@ -69,267 +98,505 @@ export default function ReportsScreen() {
     );
   };
 
+  const filteredReports = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return reports;
+    return reports.filter(
+      (r) =>
+        r.crop.toLowerCase().includes(q) ||
+        r.disease.toLowerCase().includes(q)
+    );
+  }, [reports, searchQuery]);
+
+  const contentFade = useRef(new Animated.Value(0)).current;
+  const contentSlide = useRef(new Animated.Value(14)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(contentFade, {
+        toValue: 1,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+      Animated.timing(contentSlide, {
+        toValue: 0,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isWide && styles.scrollContentWide,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.backText}>‹</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>{t("reportsTitle")}</Text>
-          <View style={styles.headerSpace} />
-        </View>
-
-        {/* Summary Card */}
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryNumber}>{reports.length}</Text>
-          <Text style={styles.summaryLabel}>{t("reportsCount")}</Text>
-        </View>
-
-        {/* Reports List or Empty State */}
-        {reports.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>📄</Text>
-            <Text style={styles.emptyTitle}>{t("noReportsYet")}</Text>
-            <Text style={styles.emptySubtitle}>
-              {t("noReportsDesc")}
-            </Text>
-
+        <Animated.View
+          style={[
+            styles.container,
+            isWide && styles.containerWide,
+            {
+              opacity: contentFade,
+              transform: [{ translateY: contentSlide }],
+            },
+          ]}
+        >
+          {/* Header */}
+          <View style={styles.header}>
             <TouchableOpacity
-              style={styles.scanBtn}
-              onPress={() => router.push("/(tabs)/scan")}
-              activeOpacity={0.85}
+              style={styles.backButton}
+              onPress={() => router.back()}
+              activeOpacity={0.7}
             >
-              <Text style={styles.scanBtnText}>{t("scanCropLeafBtn")}</Text>
+              <Text style={styles.backIcon}>‹</Text>
             </TouchableOpacity>
+
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.headerTitle}>
+                {t("reportsTitle") || "Saved Diagnosis Reports"}
+              </Text>
+              <Text style={styles.headerSubtitle}>
+                {reports.length} {reports.length === 1 ? "PDF" : "PDFs"} Generated
+              </Text>
+            </View>
+
+            <View style={{ width: 40 }} />
           </View>
-        ) : (
-          <View>
-            {reports.map((item) => (
-              <View key={item.id} style={styles.reportCard}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.cropBadge}>
-                    <Text style={styles.cropBadgeText}>🌿 {item.crop}</Text>
+
+          {/* Metric Summary */}
+          {reports.length > 0 && (
+            <View style={styles.summaryCard}>
+              <View style={styles.summaryIconBox}>
+                <Text style={styles.summaryEmoji}>📄</Text>
+              </View>
+              <View style={styles.summaryTextBox}>
+                <Text style={styles.summaryNumber}>{reports.length}</Text>
+                <Text style={styles.summaryLabel}>
+                  {t("reportsCount") || "Generated Farm Agronomy Reports"}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Search Bar */}
+          {reports.length > 0 && (
+            <View style={styles.searchBar}>
+              <Text style={styles.searchIcon}>🔍</Text>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search reports by crop or disease..."
+                placeholderTextColor={Palette.mutedText}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery("")}>
+                  <Text style={styles.searchClear}>✕</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+          {/* {"reported list or empty state goes herer"} */}
+
+          {/* Reports List or Empty State */}
+          {reports.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <View style={styles.emptyIconCircle}>
+                <Text style={styles.emptyIcon}>📄</Text>
+              </View>
+              <Text style={styles.emptyTitle}>
+                {t("noReportsYet") || "No Reports Generated Yet"}
+              </Text>
+              <Text style={styles.emptySubtitle}>
+                {t("noReportsDesc") ||
+                  "Generate scientific PDF reports from any diagnosis result to share with field officers or keep for farm records."}
+              </Text>
+
+              <TouchableOpacity
+                style={styles.scanBtn}
+                onPress={() => router.push("/(tabs)/scan")}
+                activeOpacity={0.88}
+              >
+                <Text style={styles.scanBtnEmoji}>📷</Text>
+                <Text style={styles.scanBtnText}>
+                  {t("scanCropLeafBtn") || "Scan Leaf to Generate"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : filteredReports.length === 0 ? (
+            <View style={styles.noResultsBox}>
+              <Text style={styles.noResultsEmoji}>🔎</Text>
+              <Text style={styles.noResultsTitle}>No Matches Found</Text>
+              <Text style={styles.noResultsText}>
+                No reports match &ldquo;{searchQuery}&rdquo;.
+              </Text>
+              <TouchableOpacity
+                style={styles.resetBtn}
+                onPress={() => setSearchQuery("")}
+              >
+                <Text style={styles.resetBtnText}>Clear Search</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={[styles.cardsGrid, isWide && styles.cardsGridWide]}>
+              {filteredReports.map((item) => (
+                <View key={item.id} style={styles.reportCard}>
+                  <View style={styles.cardHeader}>
+                    <View style={styles.cropBadge}>
+                      <Text style={styles.cropBadgeText}>🌿 {item.crop}</Text>
+                    </View>
+
+                    <TouchableOpacity
+                      style={styles.deleteBtn}
+                      onPress={() => handleDeleteReport(item)}
+                      activeOpacity={0.7}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      <Text style={styles.deleteBtnText}>🗑️ Delete</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.diseaseName}>{item.disease}</Text>
+
+                  <View style={styles.metaRow}>
+                    <View style={styles.metaBadge}>
+                      <Text style={styles.metaBadgeText}>
+                        {item.confidence > 0 ? `${item.confidence}% Confidence` : "Verified"}
+                      </Text>
+                    </View>
+                    <Text style={styles.metaDate}>📅 {item.date}</Text>
                   </View>
 
                   <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => handleDeleteReport(item)}
-                    activeOpacity={0.7}
+                    style={styles.openBtn}
+                    onPress={() => handleOpenReport(item)}
+                    activeOpacity={0.85}
+                    disabled={openingId === item.id}
                   >
-                    <Text style={styles.deleteBtnText}>{t("deleteBtn")}</Text>
+                    {openingId === item.id ? (
+                      <View style={styles.loadingRow}>
+                        <ActivityIndicator size="small" color={Palette.white} />
+                        <Text style={styles.openBtnText}>{t("openingReport") || "Opening..."}</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.btnRow}>
+                        <Text style={styles.btnEmoji}>📄</Text>
+                        <Text style={styles.openBtnText}>
+                          {t("openSharePdfBtn") || "Open & Share PDF"}
+                        </Text>
+                      </View>
+                    )}
                   </TouchableOpacity>
                 </View>
-
-                <Text style={styles.diseaseName}>{item.disease}</Text>
-
-                <View style={styles.metaRow}>
-                  <Text style={styles.metaText}>
-                    {item.confidence > 0 ? `${item.confidence}% ${t("confidenceLabel")} · ` : ""}
-                    {item.date}
-                  </Text>
-                </View>
-
-                {/* Open & Share Button */}
-                <TouchableOpacity
-                  style={styles.openBtn}
-                  onPress={() => handleOpenReport(item)}
-                  activeOpacity={0.8}
-                  disabled={openingId === item.id}
-                >
-                  {openingId === item.id ? (
-                    <View style={styles.loadingRow}>
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                      <Text style={[styles.openBtnText, { marginLeft: 8 }]}>
-                        {t("openingReport")}
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.openBtnText}>{t("openSharePdfBtn")}</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        )}
+              ))}
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
-    backgroundColor: "#F4F8F4",
+    backgroundColor: Palette.warmCream,
   },
   scrollContent: {
-    padding: 20,
-    paddingBottom: 40,
+    padding: Spacing.lg,
+    paddingBottom: Spacing["5xl"],
+  },
+  scrollContentWide: {
+    paddingVertical: Spacing["3xl"],
+    alignItems: "center",
+  },
+  container: {
+    width: "100%",
+  },
+  containerWide: {
+    maxWidth: 880,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: "#E8F5E9",
+    borderRadius: BorderRadius.pill,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.border,
     alignItems: "center",
     justifyContent: "center",
+    ...Shadows.subtle,
   },
-  backText: {
-    fontSize: 28,
-    color: "#2E7D32",
-    lineHeight: 32,
+  backIcon: {
+    fontSize: 26,
+    color: Palette.forestGreen,
+    fontWeight: "700",
+    marginTop: -3,
+  },
+  headerTitleWrap: {
+    flex: 1,
+    alignItems: "center",
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#1A2B1A",
-  },
-  headerSpace: {
-    width: 40,
-  },
-  summaryCard: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 18,
-    padding: 20,
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  summaryNumber: {
-    fontSize: 36,
+    fontSize: Typography.sizes.base,
     fontWeight: "900",
-    color: "#FFFFFF",
-    marginBottom: 4,
+    color: Palette.forestGreen,
   },
-  summaryLabel: {
-    fontSize: 14,
-    color: "#C8E6C9",
+  headerSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
     fontWeight: "600",
   },
-  emptyContainer: {
+  summaryCard: {
+    backgroundColor: Palette.forestGreen,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.xl,
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: Spacing.lg,
+    ...Shadows.elevated,
+  },
+  summaryIconBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.18)",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    paddingVertical: 36,
-    paddingHorizontal: 20,
-    borderWidth: 1,
-    borderColor: "#E0EAE0",
-    marginTop: 10,
+    marginRight: Spacing.md,
   },
-  emptyIcon: {
-    fontSize: 48,
-    marginBottom: 12,
+  summaryEmoji: {
+    fontSize: 24,
   },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#1A2B1A",
-    marginBottom: 6,
+  summaryTextBox: {
+    flex: 1,
   },
-  emptySubtitle: {
-    fontSize: 14,
-    color: "#6B756B",
-    textAlign: "center",
-    lineHeight: 20,
-    marginBottom: 20,
+  summaryNumber: {
+    fontSize: Typography.sizes["2xl"],
+    fontWeight: "900",
+    color: Palette.white,
   },
-  scanBtn: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 15,
-    paddingVertical: 14,
-    paddingHorizontal: 22,
+  summaryLabel: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.softMint,
+    fontWeight: "600",
+  },
+  searchBar: {
+    flexDirection: "row",
     alignItems: "center",
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.lg,
+    borderWidth: 1.5,
+    borderColor: Palette.border,
+    minHeight: 46,
   },
-  scanBtnText: {
-    color: "#FFFFFF",
-    fontSize: 15,
+  searchIcon: {
+    fontSize: 16,
+    marginRight: Spacing.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: Typography.sizes.sm,
+    color: Palette.primaryText,
+  },
+  searchClear: {
+    fontSize: 14,
+    color: Palette.mutedText,
     fontWeight: "700",
   },
+  cardsGrid: {
+    gap: Spacing.md,
+  },
+  cardsGridWide: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+  },
   reportCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 14,
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
     borderWidth: 1,
-    borderColor: "#E0EAE0",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    borderColor: Palette.border,
+    width: "100%",
+    ...Shadows.card,
   },
   cardHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 8,
+    marginBottom: Spacing.sm,
   },
   cropBadge: {
-    backgroundColor: "#E8F5E9",
+    backgroundColor: Palette.softMint,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: BorderRadius.pill,
   },
   cropBadgeText: {
-    color: "#2E7D32",
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.forestGreen,
   },
   deleteBtn: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: "#FFEBEE",
+    borderRadius: BorderRadius.sm,
+    backgroundColor: "#FDF2F2",
   },
   deleteBtnText: {
-    fontSize: 12,
-    color: "#D32F2F",
-    fontWeight: "600",
+    fontSize: 11,
+    fontWeight: "700",
+    color: Palette.error,
   },
   diseaseName: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#1A2B1A",
-    marginBottom: 6,
+    fontSize: Typography.sizes.md,
+    fontWeight: "900",
+    color: Palette.primaryText,
+    marginBottom: Spacing.xs,
   },
   metaRow: {
-    marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
   },
-  metaText: {
-    fontSize: 12.5,
-    color: "#6B756B",
-    fontWeight: "500",
+  metaBadge: {
+    backgroundColor: Palette.cardMuted,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.sm,
+  },
+  metaBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: Palette.freshGreen,
+  },
+  metaDate: {
+    fontSize: 11,
+    color: Palette.mutedText,
   },
   openBtn: {
-    backgroundColor: "#2E7D32",
-    borderRadius: 12,
+    backgroundColor: Palette.forestGreen,
+    borderRadius: BorderRadius.md,
     paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
   },
-  openBtnText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "700",
+  btnRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   loadingRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 6,
+  },
+  btnEmoji: {
+    fontSize: 16,
+  },
+  openBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.white,
+  },
+  emptyContainer: {
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius["2xl"],
+    padding: Spacing["3xl"],
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: Palette.border,
+    ...Shadows.subtle,
+  },
+  emptyIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Palette.softMint,
+    alignItems: "center",
     justifyContent: "center",
+    marginBottom: Spacing.md,
+  },
+  emptyIcon: {
+    fontSize: 32,
+  },
+  emptyTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: "900",
+    color: Palette.primaryText,
+    marginBottom: Spacing.xs,
+  },
+  emptySubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    textAlign: "center",
+    lineHeight: 18,
+    marginBottom: Spacing.xl,
+    maxWidth: 340,
+  },
+  scanBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Palette.forestGreen,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+    borderRadius: BorderRadius.lg,
+    gap: Spacing.xs,
+    ...Shadows.card,
+  },
+  scanBtnEmoji: {
+    fontSize: 18,
+  },
+  scanBtnText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: "800",
+    color: Palette.white,
+  },
+  noResultsBox: {
+    backgroundColor: Palette.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing["2xl"],
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  noResultsEmoji: {
+    fontSize: 32,
+    marginBottom: Spacing.sm,
+  },
+  noResultsTitle: {
+    fontSize: Typography.sizes.base,
+    fontWeight: "800",
+    color: Palette.primaryText,
+    marginBottom: Spacing.xs,
+  },
+  noResultsText: {
+    fontSize: Typography.sizes.xs,
+    color: Palette.secondaryText,
+    marginBottom: Spacing.md,
+  },
+  resetBtn: {
+    backgroundColor: Palette.softMint,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.pill,
+  },
+  resetBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: "800",
+    color: Palette.forestGreen,
   },
 });
-
